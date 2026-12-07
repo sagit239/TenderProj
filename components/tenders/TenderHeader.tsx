@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Field";
 import { MenuButton } from "@/components/ui/MenuButton";
 import { useToast } from "@/components/ui/Toast";
-import { createClient } from "@/lib/db/client";
+import { changeTenderStatus } from "@/app/(app)/tenders/[id]/actions";
 import { LIST_LABELS, STATUSES, listForStatus, listHref, type TenderList } from "@/lib/tenders";
 import { deleteTender } from "@/lib/tenders-storage";
 import type { Tender, TenderStatus } from "@/lib/types";
@@ -49,11 +49,18 @@ export function TenderHeader({ tender, from }: { tender: Tender; from: TenderLis
     setPending(null);
     setStatus(next);
     setSaving(true);
-    const { error } = await createClient().from("tenders").update({ status: next }).eq("id", tender.id);
+    const result = await changeTenderStatus(tender.id, next).catch(() => null);
     setSaving(false);
-    if (error) {
-      setStatus(previous);
-      toast("שינוי הסטטוס לא נשמר. אפשר לנסות שוב.", "error");
+    if (!result?.ok) {
+      if (result?.error === "conflict") {
+        // Show the status that is saved now
+        setStatus(result.current ?? previous);
+        toast("הסטטוס של המכרז השתנה בינתיים. אפשר לבחור שוב.", "error");
+        router.refresh();
+      } else {
+        setStatus(previous);
+        toast("שינוי הסטטוס לא נשמר. אפשר לנסות שוב.", "error");
+      }
       return;
     }
     const list = listForStatus(next);

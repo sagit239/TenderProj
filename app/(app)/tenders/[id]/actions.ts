@@ -1,8 +1,73 @@
 "use server";
 
+import { after } from "next/server";
 import { createClient } from "@/lib/db/server";
+import { sendStatusChangeEvent } from "@/lib/n8n";
 import { loadTenderSummary, summaryPartsText } from "@/lib/summary";
-import type { SummaryPart } from "@/lib/types";
+import { STATUSES } from "@/lib/tenders";
+import type { SummaryPart, TenderStatus } from "@/lib/types";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type StatusChangeResult =
+  | { ok: true; changed: boolean }
+  | { ok: false; error: "unauthorized" | "invalid" | "not_found" | "failed" }
+  // The status changed meanwhile (or the row could not be changed); current = what is saved now
+  | { ok: false; error: "conflict"; current: TenderStatus | null };
+
+// Saves a new tender status (RLS: only the signed-in user can read or change tenders).
+// After a real, successful change, the n8n status history event is sent in the background.
+export async function changeTenderStatus(tenderId: string, next: string): Promise<StatusChangeResult> {
+  if (typeof tenderId !== "string" || !UUID.test(tenderId)) return { ok: false, error: "invalid" };
+  if (!STATUSES.some((s) => s.key === next)) return { ok: false, error: "invalid" };
+  const newStatus = next as TenderStatus;
+
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getClaims();
+  if (!auth?.claims) return { ok: false, error: "unauthorized" };
+  const email = typeof auth.claims.email === "string" ? auth.claims.email : "";
+
+  const { data: current, error: readError } = await supabase
+    .from("tenders")
+    .select("id, name, status")
+    .eq("id", tenderId)
+    .maybeSingle();
+  if (readError) return { ok: false, error: "failed" };
+  if (!current) return { ok: false, error: "not_found" };
+  if (current.status === newStatus) return { ok: true, changed: false };
+
+  // Only if the status is still the one just read; the returned row proves the save happened
+  const { data: saved, error: saveError } = await supabase
+    .from("tenders")
+    .update({ status: newStatus })
+    .eq("id", tenderId)
+    .eq("status", current.status)
+    .select("id, name, status")
+    .maybeSingle();
+  if (saveError) return { ok: false, error: "failed" };
+  if (!saved) {
+    const { data: now } = await supabase.from("tenders").select("status").eq("id", tenderId).maybeSingle();
+    return { ok: false, error: "conflict", current: (now?.status as TenderStatus | undefined) ?? null };
+  }
+
+  const changedAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  if (email) {
+    // after() keeps running once the response is sent (on Vercel through waitUntil)
+    after(() =>
+      sendStatusChangeEvent({
+        tender_id: saved.id,
+        tender_name: saved.name,
+        old_status: current.status,
+        new_status: saved.status,
+        changed_by: email,
+        changed_at: changedAt,
+      }),
+    );
+  } else {
+    console.error(`[n8n] status history: no email for the signed-in user, event not sent (tender ${tenderId})`);
+  }
+  return { ok: true, changed: true };
+}
 
 export type EmailDraft = {
   parts: Record<SummaryPart, string>;
