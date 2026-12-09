@@ -161,6 +161,9 @@ export function TenderHeader({
               className="flex-1 md:flex-none"
               buttonClassName={`${buttonClasses("secondary")} w-full`}
               disabled={exporting}
+              // On phones the export button sits at the right edge of the screen, so its menu opens
+              // toward the inside (lined up with the button's right edge); on desktop it is unchanged
+              menuPositionClassName="start-0 md:start-auto md:end-0"
               items={[
                 { label: "Word", icon: <FileText size={16} strokeWidth={1.75} aria-hidden />, onSelect: downloadWord },
                 {

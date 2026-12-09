@@ -14,10 +14,20 @@ type Props = {
   items: MenuItem[];
   // While true the button cannot be opened (e.g. an export is running)
   disabled?: boolean;
+  // Which edge of the button the menu lines up with; by default its end edge (left in RTL)
+  menuPositionClassName?: string;
 };
 
 // Button with a small menu under it; closes on Esc or an outside click and returns focus to the button
-export function MenuButton({ children, label, buttonClassName, className = "", items, disabled = false }: Props) {
+export function MenuButton({
+  children,
+  label,
+  buttonClassName,
+  className = "",
+  items,
+  disabled = false,
+  menuPositionClassName = "end-0",
+}: Props) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -61,7 +71,7 @@ export function MenuButton({ children, label, buttonClassName, className = "", i
       {open && !disabled && (
         <div
           role="menu"
-          className="absolute end-0 top-full z-20 mt-1 min-w-[160px] rounded-control border border-line bg-white py-1 shadow-dialog motion-safe:animate-fade-in"
+          className={`absolute ${menuPositionClassName} top-full z-20 mt-1 min-w-[160px] rounded-control border border-line bg-white py-1 shadow-dialog motion-safe:animate-fade-in`}
         >
           {items.map((item, i) => (
             <button
