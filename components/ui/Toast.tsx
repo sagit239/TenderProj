@@ -13,7 +13,8 @@ type ShowToast = (message: string, kind?: ToastKind, action?: ToastAction | Toas
 const ToastContext = createContext<ShowToast>(() => {});
 
 // Short message at the bottom of the screen; errors and messages with a link stay a little longer
-export function ToastProvider({ children }: { children: ReactNode }) {
+// raised: on phones the message sits above the fixed assistant button
+export function ToastProvider({ children, raised = false }: { children: ReactNode; raised?: boolean }) {
   const [toast, setToast] = useState<ToastState>(null);
   const nextId = useRef(0);
 
@@ -38,7 +39,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex justify-center"
+        className={`pointer-events-none fixed inset-x-4 ${raised ? "bottom-24 md:bottom-4" : "bottom-4"} z-50 flex justify-center`}
       >
         {toast && (
           <p

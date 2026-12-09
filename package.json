@@ -9,7 +9,8 @@
     "lint": "eslint",
     "db:migrate": "node --env-file=.env scripts/db-migrate.mjs",
     "reminders:run": "node --env-file=.env scripts/run-reminders.mjs",
-    "ai:trial": "node --env-file=.env --import tsx scripts/ai-trial.mts"
+    "ai:trial": "node --env-file=.env --import tsx scripts/ai-trial.mts",
+    "test:assistant": "node tests/assistant/run.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

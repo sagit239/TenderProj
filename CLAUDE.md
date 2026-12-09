@@ -58,7 +58,8 @@
 ## פקודות הרצה
 > Claude ממלא זאת ברגע שהאפליקציה יכולה לרוץ (בדרך כלל בסיום Milestone 1), ומעדכן אם משהו משתנה.
 - **הרצה (dev):** `npm run dev` (ואז http://localhost:3000)
-- **בדיקות (test):** אין (בדיקת תקינות: `npm run lint` ו-`npm run build`)
+- **בדיקות (test):** `npm run test:assistant` (עוזר ה-AI. פירוט ובדיקות עם שרת: `tests/assistant/README.md`). בדיקת תקינות: `npm run lint` ו-`npm run build`
+- **הרצה מול n8n מדומה (עוזר ה-AI):** `node tests/assistant/dev-with-mocks.mjs`
 - **Migrations (Development):** `npm run db:migrate`
 - **שליחת התזכורות שהגיע זמנן (הפעלה ידנית, השרת צריך לרוץ):** `npm run reminders:run`
 - **ניתוח ניסיון של קובצי דוגמה (OpenAI):** `npm run ai:trial -- <output.json>` (ברירת מחדל: `samples/` ו-`samples/test/`)

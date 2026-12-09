@@ -1,0 +1,82 @@
+import "server-only";
+
+// Feature flag and settings of the AI assistant (PRD F16, ADR-39). The assistant runs only when it
+// is switched on, and in Production only with a second, explicit approval flag. Everything is read
+// from server environment variables (no NEXT_PUBLIC_ prefix).
+
+const MIN_WEBHOOK_SECRET = 16;
+const MIN_TOKEN_SECRET = 32;
+const LOG_EVERY_MS = 60_000;
+
+export type AssistantConfig =
+  | { state: "off" }
+  | { state: "invalid"; reason: string }
+  | {
+      state: "ready";
+      webhookUrl: string;
+      webhookSecret: string;
+      tokenSecret: string;
+      blockedTerms: string[];
+    };
+
+type Env = Record<string, string | undefined>;
+
+export function readAssistantConfig(env: Env = process.env): AssistantConfig {
+  if (env.ASSISTANT_ENABLED?.trim() !== "true") return { state: "off" };
+  // Production needs its own approval, so copying the flag there by mistake does not switch it on.
+  // Fails closed: a production build that is not on Vercel (no VERCEL_ENV) counts as Production too.
+  // A Vercel Preview (VERCEL_ENV=preview) is not Production.
+  const production = env.VERCEL_ENV === "production" || (!env.VERCEL_ENV && env.NODE_ENV === "production");
+  if (production && env.ASSISTANT_PRODUCTION_APPROVED?.trim() !== "true") {
+    return { state: "off" };
+  }
+
+  const rawUrl = env.N8N_ASSISTANT_WEBHOOK_URL?.trim() ?? "";
+  if (!rawUrl) return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL is missing" };
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL is not a valid URL" };
+  }
+  const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (url.protocol !== "https:" && !(isLocal && url.protocol === "http:")) {
+    return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL must use https" };
+  }
+
+  const webhookSecret = env.N8N_WEBHOOK_SECRET?.trim() ?? "";
+  if (webhookSecret.length < MIN_WEBHOOK_SECRET) {
+    return { state: "invalid", reason: `N8N_WEBHOOK_SECRET must be at least ${MIN_WEBHOOK_SECRET} characters` };
+  }
+  const tokenSecret = env.ASSISTANT_TOKEN_SECRET?.trim() ?? "";
+  if (tokenSecret.length < MIN_TOKEN_SECRET) {
+    return { state: "invalid", reason: `ASSISTANT_TOKEN_SECRET must be at least ${MIN_TOKEN_SECRET} characters` };
+  }
+  if (tokenSecret === webhookSecret) {
+    return { state: "invalid", reason: "ASSISTANT_TOKEN_SECRET must differ from N8N_WEBHOOK_SECRET" };
+  }
+
+  const blockedTerms = (env.ASSISTANT_BLOCKED_TERMS ?? "")
+    .split(";")
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+
+  return { state: "ready", webhookUrl: url.toString(), webhookSecret, tokenSecret, blockedTerms };
+}
+
+let lastLogged = 0;
+
+// The config as the routes and the layout use it. A wrong setup behaves like "off" (nothing is shown
+// and the routes answer 404), and is logged at most once a minute, without any values.
+export function assistantConfig(): AssistantConfig {
+  const config = readAssistantConfig();
+  if (config.state === "invalid" && Date.now() - lastLogged > LOG_EVERY_MS) {
+    lastLogged = Date.now();
+    console.error(`[assistant] configuration error: ${config.reason}`);
+  }
+  return config;
+}
+
+export function isAssistantReady(): boolean {
+  return assistantConfig().state === "ready";
+}

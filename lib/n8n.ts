@@ -146,3 +146,76 @@ export async function requestDriveExport(payload: { tender_id: string }): Promis
     document_id: typeof data.document_id === "string" ? data.document_id : null,
   };
 }
+
+// ---- AI assistant (Tender Manager AI Assistant, ADR-39) ----
+// The URL and secret come from the assistant config (lib/assistant/config.ts). No retry: the
+// user sees the error and can try again. Only codes and durations are logged, never content.
+
+const ASSISTANT_TIMEOUT_MS = 60_000;
+const ASSISTANT_RESET_TIMEOUT_MS = 10_000;
+const MAX_REPLY_LENGTH = 8000;
+const MAX_SOURCE_IDS = 20;
+
+export type AssistantTarget = { url: string; secret: string };
+
+export type AssistantChatRequest = {
+  action: "chat";
+  session_id: string;
+  message: string;
+  context: { tender_ref: string | null };
+  today: string;
+  locale: "he";
+  app_origin: string;
+  tool_token: string;
+};
+
+export type AssistantReply =
+  | { ok: true; reply: string; source_ids: string[] }
+  | { ok: false; error: "quota" | "timeout" | "failed" };
+
+export async function requestAssistantReply(
+  target: AssistantTarget,
+  body: AssistantChatRequest,
+): Promise<AssistantReply> {
+  let res: Response;
+  try {
+    res = await postJson(target.url, target.secret, body, ASSISTANT_TIMEOUT_MS);
+  } catch (err) {
+    const reason = err instanceof Error ? err.name : "unknown error";
+    console.error(`[n8n] assistant: request failed: ${reason}`);
+    return { ok: false, error: reason === "TimeoutError" ? "timeout" : "failed" };
+  }
+  const parsed: unknown = await res.json().catch(() => null);
+  // "Respond to Webhook" may answer with a one-item list
+  const raw = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed;
+  const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  if (res.status === 429 || data.error_code === "quota") {
+    console.error(`[n8n] assistant: usage limit (${res.status})`);
+    return { ok: false, error: "quota" };
+  }
+  if (!res.ok) {
+    console.error(`[n8n] assistant: webhook answered ${res.status}`);
+    return { ok: false, error: "failed" };
+  }
+  if (data.success !== true || typeof data.reply !== "string" || !data.reply.trim()) {
+    const code = typeof data.error_code === "string" ? data.error_code.slice(0, 40) : "no error code";
+    console.error(`[n8n] assistant: unexpected answer (success=${String(data.success)}, ${code})`);
+    return { ok: false, error: "failed" };
+  }
+  const ids = Array.isArray(data.source_ids)
+    ? data.source_ids.filter((x): x is string => typeof x === "string").slice(0, MAX_SOURCE_IDS)
+    : [];
+  return { ok: true, reply: data.reply.trim().slice(0, MAX_REPLY_LENGTH), source_ids: ids };
+}
+
+// Deletes the memory of one conversation in n8n. Never throws; a failure is only logged.
+export async function resetAssistantMemory(target: AssistantTarget, sessionId: string): Promise<boolean> {
+  try {
+    const res = await postJson(target.url, target.secret, { action: "reset", session_id: sessionId }, ASSISTANT_RESET_TIMEOUT_MS);
+    if (!res.ok) console.error(`[n8n] assistant: reset answered ${res.status}`);
+    return res.ok;
+  } catch (err) {
+    console.error(`[n8n] assistant: reset failed: ${err instanceof Error ? err.name : "unknown error"}`);
+    return false;
+  }
+}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AssistantTenderContext } from "@/components/assistant/AssistantContext";
 import { AnalysisBanner } from "@/components/tenders/AnalysisBanner";
 import { DocumentsTab } from "@/components/tenders/DocumentsTab";
 import { IssuesTab } from "@/components/tenders/IssuesTab";
@@ -116,6 +117,7 @@ export default async function TenderPage({
 
   return (
     <>
+      <AssistantTenderContext id={tender.id} name={tender.name} />
       <TenderHeader tender={tender} from={from} driveExport={isDriveExportSetUp()} />
       <Tabs
         label="חלקי המכרז"

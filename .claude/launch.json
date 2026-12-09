@@ -6,6 +6,18 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "dev-assistant-mock",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tests/assistant/dev-with-mocks.mjs"],
+      "port": 3000
+    },
+    {
+      "name": "assistant-prod-check",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tests/assistant/dev-with-mocks.mjs", "--prod-check"],
+      "port": 3001
     }
   ]
 }

@@ -33,9 +33,11 @@ export async function proxy(request: NextRequest) {
   const isSignedIn = Boolean(data?.claims);
   const path = request.nextUrl.pathname;
   const isLoginPage = path === "/login";
-  // Open without a session: password reset pages, and the reminders endpoint (checks its own secret)
+  // Open without a session: password reset pages, the reminders endpoint and the assistant tools
+  // (each checks its own secrets)
   const isPublic =
-    isLoginPage || path === "/forgot-password" || path === "/auth/confirm" || path.startsWith("/api/cron/");
+    isLoginPage || path === "/forgot-password" || path === "/auth/confirm" || path.startsWith("/api/cron/") ||
+    path.startsWith("/api/assistant/tools/");
 
   if (!isSignedIn && path === "/reset-password") {
     return redirectWithCookies(request, response, "/forgot-password", "?error=expired");

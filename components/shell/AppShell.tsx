@@ -5,9 +5,15 @@ import { Menu, X } from "lucide-react";
 import { NavMenu } from "./NavMenu";
 import { signOut } from "@/app/login/actions";
 import { ToastProvider } from "@/components/ui/Toast";
+import { AssistantProvider } from "@/components/assistant/AssistantContext";
+import { Assistant } from "@/components/assistant/AssistantPanel";
+import { endConversation, loadConversation } from "@/components/assistant/storage";
 
-export function AppShell({ children }: { children: ReactNode }) {
+// assistant: whether the AI assistant is switched on (server feature flag, ADR-39)
+export function AppShell({ children, assistant = false }: { children: ReactNode; assistant?: boolean }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const signOutRef = useRef<HTMLFormElement>(null);
+  const conversationEnded = useRef(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -29,6 +35,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [drawerOpen]);
 
   return (
+    <AssistantProvider>
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between bg-ink ps-1 pe-3 md:ps-4 md:pe-4">
         <div className="flex items-center gap-1">
@@ -48,7 +55,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="text-[15px] font-bold text-white">ניהול מכרזים</span>
           </div>
         </div>
-        <form action={signOut}>
+        <form
+          ref={signOutRef}
+          action={signOut}
+          onSubmit={(e) => {
+            // Sign-out ends the assistant conversation first, while the session still exists
+            if (!assistant || conversationEnded.current) return;
+            e.preventDefault();
+            endConversation(loadConversation().conversation).finally(() => {
+              conversationEnded.current = true;
+              signOutRef.current?.requestSubmit();
+            });
+          }}
+        >
           <button
             type="submit"
             className="inline-flex h-11 items-center rounded-control px-2 text-[13px] text-white/60 hover:text-white focus-visible:outline-2 focus-visible:outline-white/70 md:h-8"
@@ -65,8 +84,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 p-4 md:p-6">
-          <ToastProvider>{children}</ToastProvider>
+        {/* With the assistant, extra space at the bottom lets the last content scroll above its button */}
+        <main className={`min-w-0 flex-1 p-4 md:p-6 ${assistant ? "pb-24 md:pb-24" : ""}`}>
+          <ToastProvider raised={assistant}>{children}</ToastProvider>
         </main>
       </div>
 
@@ -99,6 +119,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       )}
+      {assistant && <Assistant />}
     </div>
+    </AssistantProvider>
   );
 }
