@@ -12,10 +12,12 @@ type Props = {
   buttonClassName: string;
   className?: string;
   items: MenuItem[];
+  // While true the button cannot be opened (e.g. an export is running)
+  disabled?: boolean;
 };
 
 // Button with a small menu under it; closes on Esc or an outside click and returns focus to the button
-export function MenuButton({ children, label, buttonClassName, className = "", items }: Props) {
+export function MenuButton({ children, label, buttonClassName, className = "", items, disabled = false }: Props) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -46,6 +48,7 @@ export function MenuButton({ children, label, buttonClassName, className = "", i
       <button
         ref={buttonRef}
         type="button"
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         aria-label={label}
         title={label}
@@ -55,7 +58,7 @@ export function MenuButton({ children, label, buttonClassName, className = "", i
       >
         {children}
       </button>
-      {open && (
+      {open && !disabled && (
         <div
           role="menu"
           className="absolute end-0 top-full z-20 mt-1 min-w-[160px] rounded-control border border-line bg-white py-1 shadow-dialog motion-safe:animate-fade-in"

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, FileText, Mail, MoreHorizontal, Printer, Trash2 } from "lucide-react";
+import { ChevronDown, CloudUpload, FileText, Mail, MoreHorizontal, Printer, Trash2 } from "lucide-react";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
@@ -34,7 +34,24 @@ function statusChangeText(from: TenderStatus, to: TenderStatus) {
 const iconButton =
   "inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-text bg-white text-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text md:size-[38px]";
 
-export function TenderHeader({ tender, from }: { tender: Tender; from: TenderList }) {
+const DRIVE_ERRORS: Record<string, string> = {
+  timeout:
+    "הייצוא ל-Google Drive לקח יותר מדי זמן. ייתכן שהמסמך נוצר בכל זאת, לכן כדאי לבדוק בתיקייה ב-Drive לפני שמנסים שוב.",
+  not_found: "המכרז לא נמצא.",
+  unauthorized: "צריך להתחבר מחדש כדי לייצא.",
+};
+const DRIVE_FAILED = "הייצוא ל-Google Drive לא הצליח. אפשר לנסות שוב.";
+
+export function TenderHeader({
+  tender,
+  from,
+  driveExport,
+}: {
+  tender: Tender;
+  from: TenderList;
+  // Shown only when the n8n export is set up on the server (ADR-38)
+  driveExport: boolean;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [status, setStatus] = useState<TenderStatus>(tender.status);
@@ -43,6 +60,9 @@ export function TenderHeader({ tender, from }: { tender: Tender; from: TenderLis
   const [pending, setPending] = useState<TenderStatus | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  // Blocks a second export before the first one answers (each export creates a new document)
+  const exportingRef = useRef(false);
 
   async function changeStatus(next: TenderStatus) {
     const previous = status;
@@ -84,6 +104,31 @@ export function TenderHeader({ tender, from }: { tender: Tender; from: TenderLis
     }
   }
 
+  // Sends the summary to n8n, which creates a Google Docs document in the tender's Drive folder.
+  // Not retried automatically: a retry could create a second document.
+  async function exportToDrive() {
+    if (exportingRef.current) return;
+    exportingRef.current = true;
+    setExporting(true);
+    try {
+      const res = await fetch(`/api/tenders/${tender.id}/export/drive`, { method: "POST" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.document_url || !data?.folder_url) {
+        toast(DRIVE_ERRORS[data?.error] ?? DRIVE_FAILED, "error");
+        return;
+      }
+      toast("הסיכום נשמר ב-Google Drive", "info", [
+        { label: "פתיחת המסמך", href: data.document_url, external: true },
+        { label: "פתיחת התיקייה", href: data.folder_url, external: true },
+      ]);
+    } catch {
+      toast(DRIVE_FAILED, "error");
+    } finally {
+      exportingRef.current = false;
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="mb-4">
       <Breadcrumb href={listHref(from, tender)} label={LIST_LABELS[from]} current={tender.name} />
@@ -115,6 +160,7 @@ export function TenderHeader({ tender, from }: { tender: Tender; from: TenderLis
             <MenuButton
               className="flex-1 md:flex-none"
               buttonClassName={`${buttonClasses("secondary")} w-full`}
+              disabled={exporting}
               items={[
                 { label: "Word", icon: <FileText size={16} strokeWidth={1.75} aria-hidden />, onSelect: downloadWord },
                 {
@@ -122,10 +168,19 @@ export function TenderHeader({ tender, from }: { tender: Tender; from: TenderLis
                   icon: <Printer size={16} strokeWidth={1.75} aria-hidden />,
                   onSelect: () => window.open(`/print/tenders/${tender.id}?auto=1`, "_blank"),
                 },
+                ...(driveExport
+                  ? [
+                      {
+                        label: "Google Drive",
+                        icon: <CloudUpload size={16} strokeWidth={1.75} aria-hidden />,
+                        onSelect: exportToDrive,
+                      },
+                    ]
+                  : []),
               ]}
             >
-              ייצוא
-              <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+              {exporting ? "מייצא ל-Drive…" : "ייצוא"}
+              {!exporting && <ChevronDown size={16} strokeWidth={1.75} aria-hidden />}
             </MenuButton>
             <button
               type="button"

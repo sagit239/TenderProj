@@ -81,3 +81,68 @@ export async function sendStatusChangeEvent(event: StatusChangeEvent): Promise<v
     console.error(`[n8n] status history: request failed: ${reason} (tender ${event.tender_id})`);
   }
 }
+
+const EXPORT_URL_VAR = "N8N_EXPORT_WEBHOOK_URL";
+const EXPORT_TIMEOUT_MS = 60_000;
+
+// Whether the Drive export option should be shown: hidden only when it is not set up at all
+export function isDriveExportSetUp(): boolean {
+  return webhookConfig(EXPORT_URL_VAR).state !== "off";
+}
+
+export type DriveExportResult =
+  | { ok: true; document_url: string; folder_url: string; document_id: string | null }
+  | { ok: false; error: "not_configured" | "config" | "timeout" | "failed" };
+
+// Links in the answer must be https links to Google, so the page never opens anything else
+function googleUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === "https:" && (host === "google.com" || host.endsWith(".google.com"))
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// Automation 2 (Tender Summary Export to Google Drive). Every call creates a new Google Docs
+// document, so nothing is retried automatically: after a timeout the document may still be created.
+export async function requestDriveExport(payload: { tender_id: string }): Promise<DriveExportResult> {
+  const tender = payload.tender_id;
+  const config = webhookConfig(EXPORT_URL_VAR);
+  if (config.state === "off") return { ok: false, error: "not_configured" };
+  if (config.state === "invalid") {
+    console.error(`[n8n] drive export: configuration error: ${config.reason}`);
+    return { ok: false, error: "config" };
+  }
+  let res: Response;
+  try {
+    res = await postJson(config.url, config.secret, payload, EXPORT_TIMEOUT_MS);
+  } catch (err) {
+    const reason = err instanceof Error ? err.name : "unknown error";
+    console.error(`[n8n] drive export: request failed: ${reason} (tender ${tender})`);
+    return { ok: false, error: reason === "TimeoutError" ? "timeout" : "failed" };
+  }
+  if (!res.ok) {
+    console.error(`[n8n] drive export: webhook answered ${res.status} (tender ${tender})`);
+    return { ok: false, error: "failed" };
+  }
+  const body: unknown = await res.json().catch(() => null);
+  const data = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const documentUrl = googleUrl(data.document_url);
+  const folderUrl = googleUrl(data.folder_url);
+  if (data.success !== true || !documentUrl || !folderUrl) {
+    const message = typeof data.message === "string" ? data.message.slice(0, 200) : "no message";
+    console.error(`[n8n] drive export: unexpected answer (success=${String(data.success)}, ${message}) (tender ${tender})`);
+    return { ok: false, error: "failed" };
+  }
+  return {
+    ok: true,
+    document_url: documentUrl,
+    folder_url: folderUrl,
+    document_id: typeof data.document_id === "string" ? data.document_id : null,
+  };
+}
