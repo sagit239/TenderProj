@@ -63,7 +63,14 @@
 3. ב-**Protection Bypass for Automation** ← **Add Secret** (או "Generate") ← שמירה.
 4. העתיקי את הסוד שנוצר. הוא ישמש רק ב-Credential של n8n (ראו המסמך `docs/assistant-n8n-changes.md`, שלב 1).
 
+## שלב 4א: הבלם של מסד הנתונים
+בניית Preview נכשלת אוטומטית, אלא אם כתובת מסד הנתונים ושני המפתחות שייכים ל-`tenders-dev`. אם משתנה חסר, גם אז הבנייה נכשלת. כך גם אם Vercel ישתמש בטעות בערכים של המערכת האמיתית, שום Preview לא יעלה מחובר אליה.
+- **מה צריך:** משתנה `PREVIEW_SUPABASE_REF` לכל ה-Preview, עם קוד הפרויקט של `tenders-dev`. זה החלק הראשון בכתובת הפרויקט: ב-`https://abcdefghijklmnopqrst.supabase.co` הקוד הוא `abcdefghijklmnopqrst`. הוא לא סוד.
+- **ב-Production הבלם לא פועל,** ולא צריך לשנות שם דבר.
+
 ## שלב 5: משתני הסביבה של ה-Preview, רק לענף `assistant-m15`
+> **אם Vercel לא מאפשר להוסיף משתנה לענף** (השגיאה "already exists" ב-`NEXT_PUBLIC_SUPABASE_URL` וב-`NEXT_PUBLIC_SUPABASE_ANON_KEY`): מוסיפים אותם דרך Vercel CLI ב-PowerShell, עם `--environment preview --git-branch assistant-m15`. Claude מנחה פקודה אחר פקודה. את המשתנים הקיימים לא משנים.
+
 ב-Vercel: **Settings** ← **Environment Variables** ← **Add New**. בכל משתנה:
 - **Environments:** סמני **רק Preview**.
 - בשדה **Git Branch** (מופיע אחרי שבוחרים Preview): כתבי `assistant-m15`.

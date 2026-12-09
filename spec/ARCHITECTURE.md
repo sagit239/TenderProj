@@ -346,6 +346,7 @@ Supabase
   - משתני הסביבה של ה-Preview מוגדרים רק לענף הזה, עם הערכים של `tenders-dev`.
   - לא מוגדרים בו `ASSISTANT_PRODUCTION_APPROVED`, ‏`N8N_STATUS_WEBHOOK_URL` ו-`N8N_EXPORT_WEBHOOK_URL`, כדי שבדיקות לא ייכנסו להיסטוריה ול-Drive של Production.
   - לא מוגדרים בו `OPENAI_API_KEY` ופרטי המייל, כדי שלא ייווצרו עלויות ולא יישלחו מיילים.
+- **בלם בבנייה (`lib/preview-guard.ts`):** בניית Preview נכשלת, אלא אם כתובת מסד הנתונים ושני המפתחות שייכים לפרויקט שב-`PREVIEW_SUPABASE_REF` (‏`tenders-dev`). גם משתנה חסר חוסם את הבנייה. מפתח בפורמט הישן נבדק לפי הפרויקט שרשום בו, ומפתח בפורמט החדש נבדק מול הפרויקט עצמו. ב-Production ובמחשב המקומי הבדיקה לא רצה. ההגנה הזו נדרשת כי ב-Vercel אי אפשר להוציא את `NEXT_PUBLIC_SUPABASE_URL` ו-`NEXT_PUBLIC_SUPABASE_ANON_KEY` הקיימים מסביבת Preview, ומשתנה לענף מסוים לא תמיד גובר עליהם.
 - **בדיקה לפני השימוש:** לפני הבדיקות מוודאים ב-Preview שמוצגים מכרזי ה-Development, ולא מכרזי ה-Production.
 - **הגנת Vercel:** ה-Preview מוגן ב-Vercel Authentication. כדי ש-n8n יוכל לפנות לכלים, הוא שולח את סוד "Protection Bypass for Automation" בכותרת `x-vercel-protection-bypass`. הסוד שמור כ-Credential ב-n8n.
 
