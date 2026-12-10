@@ -157,7 +157,7 @@ return [{ json: { reply: last ? `בדיקה בלי AI: השאלה הקודמת �
 
 **הגדרות ה-Workflow:** כמו בשלב 6 במסמך השינויים: לא שומרים הרצות, לא מוצלחות ולא כושלות. לבדיקת הלוגים (בדיקה 18) מפעילים שמירה זמנית, ובסיום מוחקים את ההרצות ומחליפים את הסוד.
 
-> **בבדיקה על ה-Preview (9.12.2026)** נבנו שלושה Workflows נפרדים: `Tender Assistant - Test (no AI)` ושני תתי-תהליכים עם הסיומת `(Preview)`. קובצי הייבוא שלהם ב-`docs/n8n/`, בלי סודות. ה-Workflows הקיימים לא שונו.
+> **בבדיקה על ה-Preview (9.12.2026)** נבנו שלושה Workflows נפרדים: `Tender Assistant - Test (no AI)` ושני תתי-תהליכים עם הסיומת `(Preview)`. קובצי הייבוא שלהם ב-`docs/n8n/`, בלי סודות. הפלו עם Gemini (10.12.2026) נשמר ב-`docs/n8n/4-gemini-preview.json`. ה-Workflows הקיימים לא שונו.
 
 **הפעלה:** שמירה ← **Active**. את ה-Production URL מעתיקים ל-`N8N_ASSISTANT_WEBHOOK_URL` ב-Vercel, ופורסים מחדש את ה-Preview.
 

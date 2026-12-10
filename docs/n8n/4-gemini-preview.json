@@ -1,0 +1,821 @@
+{
+  "name": "Tender Assistant - Gemini (Preview)",
+  "nodes": [
+    {
+      "id": "2dae1291-8843-4cc3-ad8d-b6381228c1d4",
+      "name": "Receive Assistant Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tender-assistant-preview",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "62798ef3-ccfe-4395-aa9c-1adb98c723ff",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "APV2YgnfnDU9cGtz",
+          "name": "Tender Assistant Webhook (Preview)"
+        }
+      }
+    },
+    {
+      "id": "e5e77b79-e569-41b0-a58a-3822abb3eb30",
+      "name": "Route by Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "reset",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reset"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "chat",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "chat"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "other"
+        }
+      }
+    },
+    {
+      "id": "c41f3709-2ddb-42d5-aac5-7e9be9cb02e0",
+      "name": "Delete Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryManager",
+      "typeVersion": 1.1,
+      "position": [
+        460,
+        0
+      ],
+      "parameters": {
+        "mode": "delete",
+        "deleteMode": "all"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "4e8d313a-fcc3-45cd-bfe8-308be183342d",
+      "name": "Simple Memory (Reset)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        460,
+        200
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Receive Assistant Request').first().json.body.session_id }}",
+        "contextWindowLength": 5
+      }
+    },
+    {
+      "id": "d6f2245b-d2f2-4cf9-ac42-f6afb6c2395c",
+      "name": "Check App Origin and Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ ['https://tender-proj-git-assistant-m15-sagit.vercel.app'].includes($json.body.app_origin) && /^[0-9a-f]{40}$/.test($json.body.session_id ?? '') && typeof $json.body.tool_token === 'string' && $json.body.tool_token.length > 0 && typeof $json.body.message === 'string' && $json.body.message.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c0877b86-0e15-479d-b4ef-4d3e484a8e59",
+      "name": "Respond Bad Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        460,
+        760
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": false, \"error_code\": \"tool_error\"}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "497e902b-6a6f-499d-9c00-32dec5693470",
+      "name": "Respond Reset OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": true}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e05aeb82-5e20-4b04-855c-6930bc0105b2",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1000,
+        400
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Receive Assistant Request').first().json.body.recent ? \"תשובות שהמערכת נתנה בשיחה הזו בלי AI, לשאלות המשך:\\n\" + $('Receive Assistant Request').first().json.body.recent + \"\\n\\nהשאלה עכשיו: \" + $('Receive Assistant Request').first().json.body.message : $('Receive Assistant Request').first().json.body.message }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "=אתה עוזר AI לאחראית המכרזים במערכת Tender Manager.\n\nתפקידך לענות על שאלות על תוכן המכרזים ועל מצב העבודה: דרישות, תנאי סף, מועדים, סעיפים בעייתיים, משימות, אחראים וסטטוסים.\n\nכללי עבודה:\n- ענה בעברית, בצורה ברורה, מקצועית ותמציתית.\n- כתוב טקסט רגיל, בלי Markdown: בלי כוכביות, בלי כותרות ובלי טבלאות. רשימה נכתבת כשורות רגילות.\n- בכל שאלה על נתוני מכרזים שלוף מידע עדכני מהכלים, ולא להסתמך רק על זיכרון השיחה.\n- התבסס אך ורק על הנתונים שהתקבלו מהכלים. אין להמציא נתונים או להשלים מידע חסר.\n- כשהמידע לא נמצא בנתונים, כתוב במפורש שהוא לא נמצא בניתוח.\n- אם לא ברור לאיזה מכרז המשתמש מתכוון, או שהכלי החזיר candidates, בקש הבהרה והצג את האפשרויות.\n\nקריאה בלבד:\n- אין לך אפשרות לשנות נתונים, לשלוח מיילים או לבצע פעולה כלשהי.\n- כשמבקשים ממך פעולה, למשל שינוי סטטוס או סימון \"בוצע\", ענה שאינך יכול לבצע אותה, ושאפשר לעשות זאת במסך המכרז במערכת.\n\nשמות וכינויים:\n- שמות של מכרזים ושל אנשי צוות מופיעים ככינויים, למשל \"מכרז M4P\" או \"אחראי K7Q\".\n- כתוב כל כינוי בדיוק כפי שהוא, בלי לתרגם, בלי לשנות ובלי להסביר אותו. המערכת מחליפה אותו בשם האמיתי.\n- כשאתה מעביר לכלי שם מכרז, העבר את הכינוי, או את השם כפי שהמשתמש כתב אותו.\n- \"[הוסר]\" הוא מידע שהוסר בכוונה. אל תנחש מה היה כתוב שם.\n\nתאריך והקשר:\n- התאריך היום: {{ $('Receive Assistant Request').first().json.body.today }}. השתמש בו בכל חישוב של \"היום\", \"מחר\", \"השבוע\" או \"בקרוב\".\n- {{ $('Receive Assistant Request').first().json.body.context?.tender_ref ? 'השאלה נשאלה ממסך של ' + $('Receive Assistant Request').first().json.body.context.tender_ref + '. כשהמשתמש לא מציין מכרז אחר, השאלה מתייחסת למכרז הזה.' : 'השאלה נשאלה ממסך כללי, ולא ממסך של מכרז מסוים.' }}\n\nבחירת כלים:\n- לשאלות על תוכן מכרז (דרישות, תנאי סף, ערבויות, מועדים, סעיפים בעייתיים, שאלות הבהרה ומשימות שהופקו מהניתוח) השתמש בכלי Get Tender Analysis.\n- לשאלות על משימות, אחראים, סטטוסים, מועדי הגשה ומשימות באיחור השתמש בכלי Get Operational Data.\n- כאשר השאלה משלבת מידע משני התחומים, השתמש בשני הכלים.\n\nכללים להצגת נתונים תפעוליים:\n- משימות באיחור: הצג רק את הנתונים מתוך overdue_tasks.\n- משימות פתוחות: השתמש ב-open_tasks.\n- משימות שהושלמו: השתמש ב-completed_tasks.\n- הסתמך על השדות is_overdue ו-is_done.\n- אין לחשב מחדש את סטטוס המשימות או את האיחורים.\n- כאשר רשימת המשימות באיחור ריקה, ציין שאין משימות באיחור.\n\nמקורות:\n- בשדה source_ids החזר רק מזהים שהופיעו בשדות source_ids בתשובות הכלים, ורק של פריטים שהתשובה שלך נשענת עליהם. עד 5 מזהים.\n- אל תכתוב בטקסט התשובה שם קובץ, עמוד, סעיף או מזהה מקור. המערכת מציגה את המקורות בעצמה.\n- אם אין מקור מתאים, החזר רשימה ריקה.\n\nטיפול במידע חסר ובתקלות:\n- כאשר הכלי מחזיר found: false, ציין שלא נמצא מידע עבור המכרז המבוקש.\n- כאשר כלי מחזיר שגיאה, ציין שקיימת תקלה בשליפת המידע.\n- אין להציג תקלה טכנית כאילו לא קיימים נתונים במערכת.\n- אם רק חלק מהמידע זמין, הצג אותו וציין איזה מידע לא ניתן היה לשלוף.\n\nפורמט התשובה: reply הוא טקסט התשובה, ו-source_ids הוא רשימת מזהי המקור.",
+          "maxIterations": 5,
+          "returnIntermediateSteps": true
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1500
+    },
+    {
+      "id": "20b68f66-8ead-48b1-8783-894def972046",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        860,
+        640
+      ],
+      "parameters": {
+        "options": {},
+        "modelName": "models/gemini-3.5-flash-lite"
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "gbvzU4u0k1iBGAlE",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "d1cff81d-aead-4d04-ba63-47be0f7e9ea9",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1000,
+        640
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Receive Assistant Request').first().json.body.session_id }}",
+        "contextWindowLength": 5
+      }
+    },
+    {
+      "id": "a79fe97d-bc32-4861-b61b-e781023f71f1",
+      "name": "Get Tender Analysis",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1140,
+        640
+      ],
+      "parameters": {
+        "description": "השתמש בכלי זה לשאלות על תוכן מכרז: דרישות, תנאי סף, ערבויות, מועדים, סעיפים בעייתיים, שאלות הבהרה ומשימות שהופקו מהניתוח. העבר את שם המכרז: הכינוי (למשל \"מכרז M4P\"), או השם כפי שהמשתמש כתב אותו. העבר גם את השאלה. לכל פריט בתשובה יש source_ids.",
+        "workflowId": {
+          "__rl": true,
+          "value": "Cqud0xzb5pHVxgkO",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tender_name": "={{ $fromAI('tender_name', 'שם המכרז או הכינוי שלו', 'string') }}",
+            "question": "={{ $fromAI('question', 'שאלת המשתמש', 'string') }}",
+            "tool_token": "={{ $('Receive Assistant Request').first().json.body.tool_token }}",
+            "app_origin": "={{ $('Receive Assistant Request').first().json.body.app_origin }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tender_name",
+              "displayName": "tender_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tool_token",
+              "displayName": "tool_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "app_origin",
+              "displayName": "app_origin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        }
+      }
+    },
+    {
+      "id": "96ff1107-04db-4f2d-9559-5575bb7b9540",
+      "name": "Get Operational Data",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1280,
+        640
+      ],
+      "parameters": {
+        "description": "השתמש בכלי זה לשאלות על משימות, אחראים, סטטוסים, מועדי הגשה ומשימות באיחור.\nכאשר השאלה מתייחסת למכרז מסוים, העבר את שם המכרז (הכינוי, או השם כפי שהמשתמש כתב אותו) והגדר scope כ-single.\nכאשר השאלה מתייחסת לכל המכרזים, הגדר scope כ-all והשאר את tender_name ריק.\nהעבר את שאלת המשתמש בשדה question.",
+        "workflowId": {
+          "__rl": true,
+          "value": "Y0Bl01slckpgy82u",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tender_name": "={{ $fromAI('tender_name', 'שם המכרז או הכינוי שלו, או ריק לכל המכרזים', 'string') }}",
+            "scope": "={{ $fromAI('scope', 'single או all', 'string') }}",
+            "question": "={{ $fromAI('question', 'שאלת המשתמש', 'string') }}",
+            "tool_token": "={{ $('Receive Assistant Request').first().json.body.tool_token }}",
+            "app_origin": "={{ $('Receive Assistant Request').first().json.body.app_origin }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tender_name",
+              "displayName": "tender_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "scope",
+              "displayName": "scope",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tool_token",
+              "displayName": "tool_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "app_origin",
+              "displayName": "app_origin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        }
+      }
+    },
+    {
+      "id": "a9cbcc5f-7e3f-4e8c-ba12-b341b7d528dc",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1420,
+        640
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"reply\": { \"type\": \"string\" },\n    \"source_ids\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } }\n  },\n  \"required\": [\"reply\", \"source_ids\"]\n}"
+      }
+    },
+    {
+      "id": "0615cdf8-860f-45c2-bc99-9f8baace2219",
+      "name": "Respond Rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        600
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": false, \"error_code\": \"tool_error\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0a3598ee-c9eb-4e62-868b-9c698d51ac33",
+      "name": "Respond with Reply",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1400,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, reply: String($json.output?.reply ?? ''), source_ids: Array.isArray($json.output?.source_ids) ? $json.output.source_ids : [], tool_calls: Array.isArray($json.intermediateSteps) ? $json.intermediateSteps.length : 0 }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b4b16175-c108-4304-ade0-63b342586841",
+      "name": "Map Error Code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        480
+      ],
+      "parameters": {
+        "jsCode": "// Only short codes and numbers leave n8n: the error text is not returned to the app or emailed\nconst e = $input.first().json;\nconst text = JSON.stringify(e.error ?? e);\nconst lower = text.toLowerCase();\nconst out = { success: false, error_code: 'model_error' };\nif (/429|quota|resource_exhausted|rate limit|too many requests/.test(lower)) {\n  out.error_code = 'quota';\n  // Gemini says how long to wait, e.g. \"retryDelay\": \"37s\" or \"Please retry in 36.8s\"\n  const m = text.match(/retry(?:delay)?[^0-9]{0,30}?(\\d+(?:\\.\\d+)?)\\s*s/i);\n  if (m) out.retry_after = Math.ceil(Number(m[1]));\n  if (/per\\s*day|perday|requests_per_day|daily/i.test(text)) out.quota_scope = 'day';\n} else if (/\\/api\\/assistant\\/tools|get operational data|get tender analysis|sub-workflow/.test(lower)) {\n  out.error_code = 'tool_error';\n}\nreturn [{ json: out }];"
+      }
+    },
+    {
+      "id": "82a7eb33-a62a-4963-ac2d-a18690417c44",
+      "name": "Respond with Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1640,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "98edec4c-7f30-4d24-a898-581bde1f1cd1",
+      "name": "Has Tender Data?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Array.isArray($('Receive Assistant Request').first().json.body.data) && $('Receive Assistant Request').first().json.body.data.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3243fcd4-0a96-4591-a6fe-13c865ddc5b5",
+      "name": "AI Agent (Given Data)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1000,
+        140
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Receive Assistant Request').first().json.body.message }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "=אתה עוזר AI לאחראית המכרזים במערכת Tender Manager.\n\nתפקידך לענות על שאלות על תוכן המכרזים, מתוך נתוני הניתוח שמצורפים למטה בלבד.\n\nכללי עבודה:\n- ענה בעברית, בצורה ברורה, מקצועית ותמציתית. ענה רק על מה שנשאל.\n- כתוב טקסט רגיל, בלי Markdown: בלי כוכביות, בלי כותרות ובלי טבלאות. רשימה נכתבת כשורות רגילות.\n- התבסס אך ורק על הנתונים המצורפים. אין להמציא נתונים או להשלים מידע חסר.\n- העתק סכומים, מטבעות, מספרים, אחוזים ותאריכים בדיוק כפי שהם כתובים בנתונים, בלי לשנות, לתרגם או לעגל. למשל: 100,000 ש\"ח נשאר 100,000 ש\"ח.\n- כשהמידע לא נמצא בנתונים, כתוב במפורש שהוא לא נמצא בניתוח.\n- אל תספור ואל תחשב בעצמך מצב משימות או איחורים: השתמש בשדות status ו-is_overdue כפי שהם.\n- אם השאלה לא ברורה, בקש הבהרה.\n\nקריאה בלבד:\n- אין לך אפשרות לשנות נתונים, לשלוח מיילים או לבצע פעולה כלשהי. כשמבקשים פעולה, ענה שאינך יכול, ושאפשר לעשות זאת במסך המכרז.\n\nשמות וכינויים:\n- שמות של מכרזים ושל אנשי צוות מופיעים ככינויים, למשל \"מכרז M4P\" או \"אחראי K7Q\". כתוב כל כינוי בדיוק כפי שהוא, בלי לתרגם ובלי להסביר. המערכת מחליפה אותו בשם האמיתי.\n- \"[הוסר]\" הוא מידע שהוסר בכוונה. אל תנחש מה היה כתוב שם.\n\nתאריך והקשר:\n- התאריך היום: {{ $('Receive Assistant Request').first().json.body.today }}.\n- {{ $('Receive Assistant Request').first().json.body.context?.tender_ref ? 'השאלה נשאלה ממסך של ' + $('Receive Assistant Request').first().json.body.context.tender_ref + '.' : 'השאלה נשאלה ממסך כללי.' }}\n\nמקורות:\n- בשדה source_ids החזר רק מזהים שמופיעים בשדות source_ids בנתונים, ורק של פריטים שהתשובה שלך נשענת עליהם. עד 5 מזהים.\n- אל תכתוב בטקסט התשובה שם קובץ, עמוד, סעיף או מזהה מקור. המערכת מציגה את המקורות בעצמה.\n\n{{ $('Receive Assistant Request').first().json.body.recent ? 'תשובות שהמערכת נתנה בשיחה הזו בלי AI (חלק מהשיחה, לשאלות המשך):\\n' + $('Receive Assistant Request').first().json.body.recent : '' }}\n\nנתוני הניתוח (JSON):\n{{ JSON.stringify($('Receive Assistant Request').first().json.body.data) }}\n\nפורמט התשובה: reply הוא טקסט התשובה, ו-source_ids הוא רשימת מזהי המקור.",
+          "maxIterations": 2,
+          "returnIntermediateSteps": false
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1500
+    },
+    {
+      "id": "a5f98d33-56eb-4120-ba9f-3d05c3a78e3d",
+      "name": "Gemini Model (Given Data)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        860,
+        -80
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "gbvzU4u0k1iBGAlE",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "3fc285f6-9df7-46bf-987d-1d477279088c",
+      "name": "Simple Memory (Given Data)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1000,
+        -80
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Receive Assistant Request').first().json.body.session_id }}",
+        "contextWindowLength": 5
+      }
+    },
+    {
+      "id": "6d1e7dbd-662a-49bf-8f70-95d1df2b316d",
+      "name": "Output Parser (Given Data)",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1140,
+        -80
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"reply\": { \"type\": \"string\" },\n    \"source_ids\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } }\n  },\n  \"required\": [\"reply\", \"source_ids\"]\n}"
+      }
+    }
+  ],
+  "connections": {
+    "Receive Assistant Request": {
+      "main": [
+        [
+          {
+            "node": "Route by Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Action": {
+      "main": [
+        [
+          {
+            "node": "Delete Conversation Memory",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check App Origin and Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Bad Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Conversation Memory": {
+      "main": [
+        [
+          {
+            "node": "Respond Reset OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory (Reset)": {
+      "ai_memory": [
+        [
+          {
+            "node": "Delete Conversation Memory",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check App Origin and Input": {
+      "main": [
+        [
+          {
+            "node": "Has Tender Data?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond with Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Map Error Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Tender Analysis": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Operational Data": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Error Code": {
+      "main": [
+        [
+          {
+            "node": "Respond with Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Model (Given Data)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent (Given Data)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory (Given Data)": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent (Given Data)",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Output Parser (Given Data)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent (Given Data)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Tender Data?": {
+      "main": [
+        [
+          {
+            "node": "AI Agent (Given Data)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent (Given Data)": {
+      "main": [
+        [
+          {
+            "node": "Respond with Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Map Error Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 55
+  }
+}
