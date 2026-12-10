@@ -9,8 +9,17 @@ import { AssistantProvider } from "@/components/assistant/AssistantContext";
 import { Assistant } from "@/components/assistant/AssistantPanel";
 import { endConversation, loadConversation } from "@/components/assistant/storage";
 
-// assistant: whether the AI assistant is switched on (server feature flag, ADR-39)
-export function AppShell({ children, assistant = false }: { children: ReactNode; assistant?: boolean }) {
+// assistant: whether the AI assistant is switched on (server feature flag, ADR-39);
+// assistantAi: whether its AI path is on too, or it answers operational questions only (ADR-43)
+export function AppShell({
+  children,
+  assistant = false,
+  assistantAi = false,
+}: {
+  children: ReactNode;
+  assistant?: boolean;
+  assistantAi?: boolean;
+}) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const signOutRef = useRef<HTMLFormElement>(null);
   const conversationEnded = useRef(false);
@@ -122,7 +131,7 @@ export function AppShell({ children, assistant = false }: { children: ReactNode;
           </div>
         </div>
       )}
-      {assistant && <Assistant />}
+      {assistant && <Assistant ai={assistantAi} />}
     </div>
     </AssistantProvider>
   );

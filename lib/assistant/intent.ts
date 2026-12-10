@@ -183,6 +183,15 @@ const ACTION =
 export const ACTION_REPLY =
   "אני יכול רק לענות על שאלות, ולא לשנות דברים במערכת. אפשר לעשות את זה במסך המכרז: סימון \"בוצע\" ושיוך אחראים בלשונית \"משימות\", ושינוי סטטוס מהרשימה שבראש המסך.";
 
+// When the AI path is off (ADR-43), a question the rules do not answer gets this reply from the
+// app itself. It names what the assistant can answer, so the user can ask again in those words.
+export const NO_AI_REPLY =
+  "על השאלה הזו אין לי תשובה מהנתונים במערכת. אני יכול לענות על שאלות על מצב העבודה, למשל:\n" +
+  "• משימות: אילו משימות פתוחות או באיחור, ומה משויך לאיש צוות מסוים\n" +
+  "• מועדים: מה מועד ההגשה, ואילו מועדים יש השבוע או החודש\n" +
+  "• סטטוסים: מה הסטטוס של מכרז, ואילו מכרזים בהכנה\n" +
+  "שאלות על תוכן המכרזים (דרישות, סעיפים, תנאים) אפשר לבדוק בינתיים בלשוניות של מסך המכרז.";
+
 export function routeQuestion(input: RouteInput): Route {
   const q = clean(input.question);
   if (ACTION.test(q)) return { kind: "clarify", reply: ACTION_REPLY };

@@ -9,7 +9,7 @@ import type { PrivacyMap } from "@/lib/assistant/privacy";
 import { aliasKey, checkToolToken, sourceKey } from "@/lib/assistant/tokens";
 
 // Shared checks of the two read-only tool routes that n8n calls (ADR-39), in this order:
-// assistant on (else 404), the shared n8n secret, a valid tool token, a JSON object body.
+// assistant and its AI path on (else 404), the shared n8n secret, a valid tool token, a JSON object body.
 // Errors are generic on purpose; the log keeps only the tool name, a code and the duration.
 
 type Directory = Awaited<ReturnType<typeof loadDirectory>>;
@@ -38,10 +38,11 @@ export async function handleToolRequest(
 ): Promise<Response> {
   const started = Date.now();
   const config = assistantConfig();
-  if (config.state !== "ready") return json({ error: "not_found" }, 404);
+  // The tools exist only for n8n, so without the AI path they do not exist at all (ADR-43)
+  if (config.state !== "ready" || !config.ai) return json({ error: "not_found" }, 404);
 
   const log = (code: string) => console.log(`[assistant] tool ${tool}: ${code} in ${Date.now() - started}ms`);
-  if (!sameSecret(request.headers.get("x-webhook-secret"), config.webhookSecret)) {
+  if (!sameSecret(request.headers.get("x-webhook-secret"), config.ai.webhookSecret)) {
     log("401 secret");
     return json({ error: "unauthorized" }, 401);
   }

@@ -46,6 +46,8 @@ const MENU_WIDTH = 200;
 const MIN_PAGE_WIDTH = 640;
 
 const EXAMPLES_TENDER = ["מה מועד ההגשה?", "אילו סעיפים בעייתיים יש במכרז?", "אילו משימות פתוחות נשארו?"];
+// Without the AI path only operational questions are answered, so the examples are only those
+const EXAMPLES_TENDER_NO_AI = ["מה מועד ההגשה?", "אילו משימות פתוחות נשארו?", "מה הסטטוס של המכרז?"];
 const EXAMPLES_ALL = ["אילו משימות באיחור?", "אילו מועדים יש בשבוע הקרוב?", "מה הסטטוס של כל המכרזים?"];
 
 // The reply is shown as plain text: bold marks are dropped and list marks become bullets
@@ -68,7 +70,8 @@ function recentDirect(messages: AssistantMessage[]) {
   return pairs;
 }
 
-export function Assistant() {
+// ai: whether questions about tender content go to the AI (ADR-43); without it, operational only
+export function Assistant({ ai = false }: { ai?: boolean }) {
   const tender = useAssistantTender();
   const [open, setOpen] = useState(false);
   // Read once from this tab's storage. The panel starts closed, so the server render matches.
@@ -317,7 +320,7 @@ export function Assistant() {
 
   const progress = elapsed < 2 ? "בודק את השאלה…" : elapsed < 5 ? "אוסף את הנתונים ומנסח תשובה…" : `מנסח תשובה… (${elapsed} שניות)`;
   const tooLong = input.trim().length > MAX_LENGTH;
-  const examples = tender ? EXAMPLES_TENDER : EXAMPLES_ALL;
+  const examples = tender ? (ai ? EXAMPLES_TENDER : EXAMPLES_TENDER_NO_AI) : EXAMPLES_ALL;
 
   return (
     <>
@@ -421,7 +424,9 @@ export function Assistant() {
             )}
             {messages.length === 0 && !busy && !error && (
               <div className="pt-2">
-                <p className="mb-3 text-body text-muted">אפשר לשאול על תוכן המכרזים ועל מצב העבודה.</p>
+                <p className="mb-3 text-body text-muted">
+                  {ai ? "אפשר לשאול על תוכן המכרזים ועל מצב העבודה." : "אפשר לשאול על מצב העבודה: משימות, מועדים וסטטוסים."}
+                </p>
                 <div className="flex flex-col items-start gap-1">
                   {examples.map((q) => (
                     <Button key={q} variant="ghost" size="sm" onClick={() => send(q)}>
@@ -522,7 +527,9 @@ export function Assistant() {
               </p>
             )}
             <p id="assistant-note" className="mt-2 text-small text-muted">
-              שאלות על משימות, מועדים וסטטוסים נענות מהמערכת. שאלות על תוכן המכרזים נשלחות לשירות AI חיצוני, ולכן אין לכתוב בהן שם חברה, שמות לקוחות או מידע פנימי.
+              {ai
+                ? "שאלות על משימות, מועדים וסטטוסים נענות מהמערכת. שאלות על תוכן המכרזים נשלחות לשירות AI חיצוני, ולכן אין לכתוב בהן שם חברה, שמות לקוחות או מידע פנימי."
+                : "העוזר עונה מהנתונים במערכת בלבד. השאלות לא נשלחות לשירות AI."}
             </p>
           </form>
 

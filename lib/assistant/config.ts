@@ -1,14 +1,17 @@
 import "server-only";
 
-// Feature flag and settings of the AI assistant (PRD F16, ADR-39). The assistant runs only when it
-// is switched on, and in Production only with a second, explicit approval flag. Everything is read
-// from server environment variables (no NEXT_PUBLIC_ prefix).
+// Feature flag and settings of the AI assistant (PRD F16, ADR-39, ADR-43). The assistant runs only
+// when it is switched on, and in Production only with a second, explicit approval flag. Its AI path
+// (n8n and the model) is a separate switch, off by default: without it the assistant answers only
+// operational questions from the database, and nothing leaves the app. Everything is read from
+// server environment variables (no NEXT_PUBLIC_ prefix).
 
 const MIN_WEBHOOK_SECRET = 16;
 const MIN_TOKEN_SECRET = 32;
 const LOG_EVERY_MS = 60_000;
 
 export type DemoFilter = { prefix: string; ids: string[] };
+export type AiTarget = { webhookUrl: string; webhookSecret: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -17,8 +20,8 @@ export type AssistantConfig =
   | { state: "invalid"; reason: string }
   | {
       state: "ready";
-      webhookUrl: string;
-      webhookSecret: string;
+      // The AI path, or null when it is off: then no question goes to n8n or to any model
+      ai: AiTarget | null;
       tokenSecret: string;
       blockedTerms: string[];
       // Dummy-data mode: only the approved tender ids whose name also starts with the prefix reach
@@ -38,29 +41,39 @@ export function readAssistantConfig(env: Env = process.env): AssistantConfig {
     return { state: "off" };
   }
 
-  const rawUrl = env.N8N_ASSISTANT_WEBHOOK_URL?.trim() ?? "";
-  if (!rawUrl) return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL is missing" };
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL is not a valid URL" };
-  }
-  const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
-  if (url.protocol !== "https:" && !(isLocal && url.protocol === "http:")) {
-    return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL must use https" };
-  }
-
-  const webhookSecret = env.N8N_WEBHOOK_SECRET?.trim() ?? "";
-  if (webhookSecret.length < MIN_WEBHOOK_SECRET) {
-    return { state: "invalid", reason: `N8N_WEBHOOK_SECRET must be at least ${MIN_WEBHOOK_SECRET} characters` };
-  }
+  // The conversation token secret is needed in both modes (it ties a conversation to its user)
   const tokenSecret = env.ASSISTANT_TOKEN_SECRET?.trim() ?? "";
   if (tokenSecret.length < MIN_TOKEN_SECRET) {
     return { state: "invalid", reason: `ASSISTANT_TOKEN_SECRET must be at least ${MIN_TOKEN_SECRET} characters` };
   }
-  if (tokenSecret === webhookSecret) {
-    return { state: "invalid", reason: "ASSISTANT_TOKEN_SECRET must differ from N8N_WEBHOOK_SECRET" };
+
+  // The AI path: its own switch, and in Production its own approval flag as well. When it is off,
+  // the n8n settings are not read at all, so a leftover webhook URL cannot send anything.
+  const aiOn =
+    env.ASSISTANT_AI_ENABLED?.trim() === "true" &&
+    (!production || env.ASSISTANT_AI_PRODUCTION_APPROVED?.trim() === "true");
+  let ai: AiTarget | null = null;
+  if (aiOn) {
+    const rawUrl = env.N8N_ASSISTANT_WEBHOOK_URL?.trim() ?? "";
+    if (!rawUrl) return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL is missing" };
+    let url: URL;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL is not a valid URL" };
+    }
+    const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (url.protocol !== "https:" && !(isLocal && url.protocol === "http:")) {
+      return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL must use https" };
+    }
+    const webhookSecret = env.N8N_WEBHOOK_SECRET?.trim() ?? "";
+    if (webhookSecret.length < MIN_WEBHOOK_SECRET) {
+      return { state: "invalid", reason: `N8N_WEBHOOK_SECRET must be at least ${MIN_WEBHOOK_SECRET} characters` };
+    }
+    if (tokenSecret === webhookSecret) {
+      return { state: "invalid", reason: "ASSISTANT_TOKEN_SECRET must differ from N8N_WEBHOOK_SECRET" };
+    }
+    ai = { webhookUrl: url.toString(), webhookSecret };
   }
 
   const blockedTerms = (env.ASSISTANT_BLOCKED_TERMS ?? "")
@@ -85,7 +98,7 @@ export function readAssistantConfig(env: Env = process.env): AssistantConfig {
     return { state: "invalid", reason: "ASSISTANT_DEMO_TENDER_PREFIX and ASSISTANT_DEMO_TENDER_IDS are required on a Preview" };
   }
 
-  return { state: "ready", webhookUrl: url.toString(), webhookSecret, tokenSecret, blockedTerms, demoFilter };
+  return { state: "ready", ai, tokenSecret, blockedTerms, demoFilter };
 }
 
 let lastLogged = 0;
@@ -101,6 +114,9 @@ export function assistantConfig(): AssistantConfig {
   return config;
 }
 
-export function isAssistantReady(): boolean {
-  return assistantConfig().state === "ready";
+// What the app shell shows: nothing, the assistant for operational questions only, or with the AI
+export function assistantMode(): "off" | "direct" | "ai" {
+  const config = assistantConfig();
+  if (config.state !== "ready") return "off";
+  return config.ai ? "ai" : "direct";
 }

@@ -3,7 +3,7 @@ import { createClient } from "@/lib/db/server";
 import { assistantConfig } from "@/lib/assistant/config";
 import { demoOnly, getTenderAnalysis, israelDate, loadDirectory, privacyMapFor } from "@/lib/assistant/data";
 import { answerDirect } from "@/lib/assistant/direct";
-import { followUpOf, readFollowUp, routeQuestion } from "@/lib/assistant/intent";
+import { followUpOf, NO_AI_REPLY, readFollowUp, routeQuestion } from "@/lib/assistant/intent";
 import { resolveSources } from "@/lib/assistant/sources";
 import {
   aliasKey,
@@ -17,8 +17,9 @@ import {
 } from "@/lib/assistant/tokens";
 import { requestAssistantReply, resetAssistantMemory } from "@/lib/n8n";
 
-// A question to the assistant (PRD F16, ADR-39, ADR-42). Operational questions are answered here
-// from the database, with no model. The rest go to n8n and the AI, which gets up to 60 seconds.
+// A question to the assistant (PRD F16, ADR-39, ADR-42, ADR-43). Operational questions are answered
+// here from the database, with no model. The rest go to n8n and the AI, which gets up to 60 seconds,
+// but only when the AI path is switched on; otherwise they get a fixed reply and nothing leaves the app.
 export const maxDuration = 90;
 
 const MAX_QUESTION_LENGTH = 1000;
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
   if (message.length > MAX_QUESTION_LENGTH) return json({ error: "too_long" }, 400);
   const tenderId = typeof body?.tender_id === "string" && UUID.test(body.tender_id) ? body.tender_id : null;
 
-  const target = { url: config.webhookUrl, secret: config.webhookSecret };
+  const ai = config.ai;
   const secret = config.tokenSecret;
   const now = Date.now();
 
@@ -77,7 +78,9 @@ export async function POST(request: Request) {
       conversation = check.conversation;
     } else {
       expired = true;
-      if (check.reason === "expired") await resetAssistantMemory(target, sessionId(secret, check.conversation));
+      if (check.reason === "expired" && ai) {
+        await resetAssistantMemory({ url: ai.webhookUrl, secret: ai.webhookSecret }, sessionId(secret, check.conversation));
+      }
       conversation = newConversation(uid, now);
     }
   } else {
@@ -127,6 +130,13 @@ export async function POST(request: Request) {
     }
   }
 
+  // Without the AI path, a question the rules do not answer gets a fixed reply. Nothing is read
+  // for it and nothing is sent anywhere.
+  if (!ai) {
+    console.log(`[assistant] chat: direct no-ai in ${Date.now() - started}ms`);
+    return json({ conversation: nextToken, expired, reply: NO_AI_REPLY, sources: [], mode: "direct", follow_up: null });
+  }
+
   // Questions for the AI. Names become aliases before anything leaves the app.
   const map = privacyMapFor(aliasKey(secret, sid), all, config.blockedTerms);
   const srcKey = sourceKey(secret, sid);
@@ -147,7 +157,7 @@ export async function POST(request: Request) {
     .join("\n\n");
   const prepared = Date.now();
 
-  const result = await requestAssistantReply(target, {
+  const result = await requestAssistantReply({ url: ai.webhookUrl, secret: ai.webhookSecret }, {
     action: "chat",
     session_id: sid,
     message: map.scrub(message),

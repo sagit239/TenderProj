@@ -31,6 +31,7 @@ node tests/assistant/dev-with-mocks.mjs
 | `a5.ts` | נתיבי הכלים: סוד, אסימון, תוקף, גוף הבקשה | `node --conditions=react-server --import tsx tests/assistant/a5.ts` |
 | `leak.ts` | שבכל מה שנשלח ל-n8n המדומה אין שמות, מיילים או קישורים | `node --conditions=react-server --import tsx --env-file=.env tests/assistant/leak.ts tests/assistant/.local/assistant-requests.jsonl` |
 | `mk-expired.ts` | יוצר אסימון שיחה שפג, לבדיקת "השיחה הקודמת הסתיימה" | `node --conditions=react-server --import tsx tests/assistant/mk-expired.ts <user id>` |
+| `no-ai.ts` | העוזר בלי מסלול ה-AI (ADR-43): תשובות תפעוליות, תשובה קבועה לשאלה לא מזוהה, שאלת המשך, כלים חסומים. מריצים עם `dev-with-mocks.mjs --no-ai`, או `--prod-check --approved --no-ai` (הגדרת ההרצה `assistant-prod-no-ai`) | `node --conditions=react-server --import tsx --env-file=.env --env-file=.env.test.local tests/assistant/no-ai.ts http://localhost:3001` |
 | `login-helper.ts` | מחבר את משתמשת הבדיקה בדפדפן | `node --env-file=.env --env-file=.env.test.local --import tsx tests/assistant/login-helper.ts` |
 
 ## בדיקה שהעוזר חסום במערכת האמיתית

@@ -3,6 +3,8 @@ import * as T from "@/lib/assistant/tokens";
 let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean) => { cond ? pass++ : fail++; if (!cond) console.log("FAIL", name); };
 const base = { ASSISTANT_ENABLED: "true", N8N_ASSISTANT_WEBHOOK_URL: "https://n8n.example.com/webhook/a", N8N_WEBHOOK_SECRET: "x".repeat(16), ASSISTANT_TOKEN_SECRET: "y".repeat(32) };
+// The same with the AI path switched on (ADR-43)
+const baseAi = { ...base, ASSISTANT_AI_ENABLED: "true" };
 // A1
 ok("off without flag", readAssistantConfig({ ...base, ASSISTANT_ENABLED: undefined }).state === "off");
 ok("off with flag=1", readAssistantConfig({ ...base, ASSISTANT_ENABLED: "1" }).state === "off");
@@ -12,13 +14,27 @@ ok("prod approval=yes off", readAssistantConfig({ ...base, VERCEL_ENV: "producti
 ok("prod approved ready", readAssistantConfig({ ...base, VERCEL_ENV: "production", ASSISTANT_PRODUCTION_APPROVED: "true" }).state === "ready");
 ok("preview ready (with the demo filter)", readAssistantConfig({ ...base, VERCEL_ENV: "preview", ASSISTANT_DEMO_TENDER_PREFIX: "דמו -", ASSISTANT_DEMO_TENDER_IDS: "11111111-1111-4111-8111-111111111111" }).state === "ready");
 ok("preview without the demo filter → invalid", readAssistantConfig({ ...base, VERCEL_ENV: "preview" }).state === "invalid");
-ok("no url invalid", readAssistantConfig({ ...base, N8N_ASSISTANT_WEBHOOK_URL: "" }).state === "invalid");
-ok("bad url invalid", readAssistantConfig({ ...base, N8N_ASSISTANT_WEBHOOK_URL: "nope" }).state === "invalid");
-ok("http invalid", readAssistantConfig({ ...base, N8N_ASSISTANT_WEBHOOK_URL: "http://n8n.example.com/x" }).state === "invalid");
-ok("http localhost ok", readAssistantConfig({ ...base, N8N_ASSISTANT_WEBHOOK_URL: "http://localhost:4102/x" }).state === "ready");
-ok("short secret invalid", readAssistantConfig({ ...base, N8N_WEBHOOK_SECRET: "short" }).state === "invalid");
+ok("no url invalid", readAssistantConfig({ ...baseAi, N8N_ASSISTANT_WEBHOOK_URL: "" }).state === "invalid");
+ok("bad url invalid", readAssistantConfig({ ...baseAi, N8N_ASSISTANT_WEBHOOK_URL: "nope" }).state === "invalid");
+ok("http invalid", readAssistantConfig({ ...baseAi, N8N_ASSISTANT_WEBHOOK_URL: "http://n8n.example.com/x" }).state === "invalid");
+ok("http localhost ok", readAssistantConfig({ ...baseAi, N8N_ASSISTANT_WEBHOOK_URL: "http://localhost:4102/x" }).state === "ready");
+ok("short secret invalid", readAssistantConfig({ ...baseAi, N8N_WEBHOOK_SECRET: "short" }).state === "invalid");
 ok("short token secret invalid", readAssistantConfig({ ...base, ASSISTANT_TOKEN_SECRET: "z".repeat(31) }).state === "invalid");
-ok("same secrets invalid", readAssistantConfig({ ...base, N8N_WEBHOOK_SECRET: "q".repeat(32), ASSISTANT_TOKEN_SECRET: "q".repeat(32) }).state === "invalid");
+ok("same secrets invalid", readAssistantConfig({ ...baseAi, N8N_WEBHOOK_SECRET: "q".repeat(32), ASSISTANT_TOKEN_SECRET: "q".repeat(32) }).state === "invalid");
+// ADR-43: the AI path is a separate switch, off by default; without it no n8n setting is read
+const cfg = (e: Record<string, string | undefined>) => readAssistantConfig(e) as any;
+ok("AI off by default", cfg(base).state === "ready" && cfg(base).ai === null);
+ok("AI off with flag=1", cfg({ ...base, ASSISTANT_AI_ENABLED: "1" }).ai === null);
+ok("AI on", cfg(baseAi).ai?.webhookUrl === "https://n8n.example.com/webhook/a");
+ok("AI off: no n8n vars needed", cfg({ ASSISTANT_ENABLED: "true", ASSISTANT_TOKEN_SECRET: "y".repeat(32) }).state === "ready");
+ok("AI off: bad n8n url ignored", cfg({ ...base, N8N_ASSISTANT_WEBHOOK_URL: "nope", N8N_WEBHOOK_SECRET: "" }).state === "ready");
+ok("AI off: token secret still required", cfg({ ASSISTANT_ENABLED: "true" }).state === "invalid");
+const prodOk = { ...base, VERCEL_ENV: "production", ASSISTANT_PRODUCTION_APPROVED: "true" };
+ok("prod: assistant without AI", cfg(prodOk).state === "ready" && cfg(prodOk).ai === null);
+ok("prod: AI flag alone stays off", cfg({ ...prodOk, ASSISTANT_AI_ENABLED: "true" }).ai === null);
+ok("prod: AI approval alone stays off", cfg({ ...prodOk, ASSISTANT_AI_PRODUCTION_APPROVED: "true" }).ai === null);
+ok("prod: AI with both flags", cfg({ ...prodOk, ASSISTANT_AI_ENABLED: "true", ASSISTANT_AI_PRODUCTION_APPROVED: "true" }).ai !== null);
+ok("no build env counts as prod for AI", cfg({ ...base, NODE_ENV: "production", ASSISTANT_PRODUCTION_APPROVED: "true", ASSISTANT_AI_ENABLED: "true" }).ai === null);
 const bt = readAssistantConfig({ ...base, ASSISTANT_BLOCKED_TERMS: " Acme ; ;x; גזית " });
 ok("blocked terms parsed", bt.state === "ready" && JSON.stringify(bt.blockedTerms) === JSON.stringify(["Acme", "גזית"]));
 // A2

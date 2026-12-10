@@ -9,6 +9,11 @@
 //                                                                Production: the assistant must stay blocked
 //   node tests/assistant/dev-with-mocks.mjs --prod-check --no-vercel-env
 //                                                                the same without VERCEL_ENV (fails closed)
+//   node tests/assistant/dev-with-mocks.mjs --no-ai              the assistant with its AI path off (ADR-43):
+//                                                                the assistant mock is not started at all
+//   node tests/assistant/dev-with-mocks.mjs --prod-check --approved --no-ai
+//                                                                as Production with the assistant approved,
+//                                                                operational questions only
 // --prod-check needs "npm run build" first.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -25,6 +30,7 @@ const secrets = { webhookSecret: randomBytes(24).toString("hex"), tokenSecret: r
 fs.writeFileSync(path.join(local, "secrets.json"), JSON.stringify(secrets));
 
 const prodCheck = process.argv.includes("--prod-check");
+const noAi = process.argv.includes("--no-ai");
 const port = prodCheck ? 3001 : 3000;
 const children = [];
 const start = (cmd, args, env, shell = false) => {
@@ -33,13 +39,16 @@ const start = (cmd, args, env, shell = false) => {
   return child;
 };
 
-start(process.execPath, [path.join(here, "mock-assistant.mjs")], { MOCK_SECRET: secrets.webhookSecret });
+// Without the AI path nothing may call n8n, so its mock does not even run
+if (!noAi) start(process.execPath, [path.join(here, "mock-assistant.mjs")], { MOCK_SECRET: secrets.webhookSecret });
 start(process.execPath, [path.join(here, "mock-automations.mjs")], { MOCK_SECRET: secrets.webhookSecret });
 
 // Values already in the environment win over .env in Next.js, so these replace any real
 // n8n addresses from .env for this run
 const env = {
   ASSISTANT_ENABLED: "true",
+  ASSISTANT_AI_ENABLED: noAi ? "false" : "true",
+  ...(process.argv.includes("--approved") ? { ASSISTANT_PRODUCTION_APPROVED: "true" } : {}),
   N8N_ASSISTANT_WEBHOOK_URL: "http://localhost:4102/assistant",
   N8N_WEBHOOK_SECRET: secrets.webhookSecret,
   ASSISTANT_TOKEN_SECRET: secrets.tokenSecret,

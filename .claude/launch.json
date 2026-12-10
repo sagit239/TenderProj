@@ -4,19 +4,38 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000
     },
     {
       "name": "dev-assistant-mock",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["tests/assistant/dev-with-mocks.mjs"],
+      "runtimeArgs": [
+        "tests/assistant/dev-with-mocks.mjs"
+      ],
       "port": 3000
     },
     {
       "name": "assistant-prod-check",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["tests/assistant/dev-with-mocks.mjs", "--prod-check"],
+      "runtimeArgs": [
+        "tests/assistant/dev-with-mocks.mjs",
+        "--prod-check"
+      ],
+      "port": 3001
+    },
+    {
+      "name": "assistant-prod-no-ai",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tests/assistant/dev-with-mocks.mjs",
+        "--prod-check",
+        "--approved",
+        "--no-ai"
+      ],
       "port": 3001
     }
   ]
