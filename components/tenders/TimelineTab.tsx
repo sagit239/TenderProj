@@ -130,7 +130,7 @@ export function TimelineTab({ tenderId, items, tasks, members }: Props) {
       ) : (
         <>
           <SortSelect sorting={sorting} id="timeline-sort" />
-          <div className="hidden overflow-hidden rounded-table border border-line bg-white xl:block">
+          <div className="hidden overflow-hidden rounded-table border border-line bg-white @5xl:block">
             <table className="w-full table-fixed">
               <thead className="bg-table-head">
                 <tr className="border-b border-line text-small text-muted">
@@ -170,7 +170,7 @@ export function TimelineTab({ tenderId, items, tasks, members }: Props) {
               </tbody>
             </table>
           </div>
-          <ul className="flex flex-col gap-2 xl:hidden">
+          <ul className="flex flex-col gap-2 @5xl:hidden">
             {sorted.map((d) => (
               <li key={d.id} id={`item-m-${d.id}`} className="rounded-card border border-line bg-white p-4 shadow-card">
                 <p className="text-h3">{d.title}</p>

@@ -3,9 +3,11 @@
 
 export type AssistantMessage =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; sources: { label: string; href: string }[] };
+  // mode: "direct" = answered by the app from the data, "ai" = answered by the AI (ADR-42)
+  | { role: "assistant"; text: string; sources: { label: string; href: string }[]; mode?: "direct" | "ai" };
 
-export type StoredConversation = { conversation: string | null; messages: AssistantMessage[] };
+// followUp: what the next question may take over from the last direct answer (lib/assistant/intent)
+export type StoredConversation = { conversation: string | null; messages: AssistantMessage[]; followUp?: unknown };
 
 const KEY = "tender-assistant";
 

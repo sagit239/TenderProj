@@ -13,6 +13,7 @@ const suites = [
   ["a7-flag.ts", false],
   ["preview-guard.ts", false],
   ["demo-filter.ts", false],
+  ["intent.ts", false],
   ["a4.ts", true],
   ["a6-overdue.ts", true],
 ];

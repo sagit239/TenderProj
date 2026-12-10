@@ -88,7 +88,7 @@ export default async function DashboardPage() {
           </div>
 
           <h2 className="mb-3 text-h2 text-text">מכרזים לפי סטטוס</h2>
-          <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 @5xl:grid-cols-5">
             {STATUS_CARDS.map(({ status, href }) => (
               <StatCard key={status} href={href}>
                 <p className="mb-1 text-h1 text-text">{dashboard.statusCounts[status]}</p>
@@ -97,7 +97,7 @@ export default async function DashboardPage() {
             ))}
           </div>
 
-          <div className="grid gap-3 xl:grid-cols-2">
+          <div className="grid gap-3 @5xl:grid-cols-2">
             <MonthBars title="הגשות בחודשים הקרובים" months={dashboard.upcoming} />
             <MonthBars title="הגשות שבוצעו בשנה האחרונה" months={dashboard.submitted} />
           </div>

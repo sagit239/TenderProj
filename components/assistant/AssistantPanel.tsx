@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Loader2, MessageCircle, X } from "lucide-react";
+import { Loader2, MessageCircle, Minus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { useAssistantTender } from "@/components/assistant/AssistantContext";
@@ -19,10 +19,31 @@ const MAX_LENGTH = 1000;
 const COUNTER_FROM = 900;
 
 const ERRORS: Record<string, string> = {
-  quota: "העוזר הגיע למגבלת השימוש. אפשר לנסות שוב מאוחר יותר.",
+  quota: "שירות ה-AI הגיע למגבלת השימוש.",
   timeout: "העוזר לא ענה בזמן. אפשר לנסות שוב.",
   failed: "העוזר לא זמין כרגע. אפשר לנסות שוב בעוד כמה דקות.",
 };
+// Questions about tasks, dates and statuses are answered without the AI, so they keep working
+const STILL_WORKS = "שאלות על משימות, מועדים וסטטוסים ממשיכות לעבוד גם עכשיו.";
+
+function errorText(e: { code: string; retryAfter?: number; daily?: boolean }) {
+  if (e.code !== "quota") return ERRORS[e.code];
+  if (e.daily) return `המכסה היומית של שירות ה-AI נגמרה, והיא מתחדשת בתוך 24 שעות. ${STILL_WORKS}`;
+  const wait = e.retryAfter ? `אפשר לנסות שוב בעוד ${e.retryAfter} שניות.` : "אפשר לנסות שוב בעוד דקה.";
+  return `${ERRORS.quota} ${wait} ${STILL_WORKS}`;
+}
+
+// Panel width on a computer, kept in this browser
+const WIDTH_KEY = "tender-assistant-width";
+const MIN_WIDTH = 320;
+const DEFAULT_WIDTH = 400;
+const maxWidth = () => Math.max(MIN_WIDTH, Math.min(760, Math.round(window.innerWidth * 0.6)));
+const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, MIN_WIDTH), maxWidth()));
+const MAX_RECENT = 2;
+// The page moves aside for the panel only when this much room is left for it beside the menu
+// (200px); on a narrower screen the panel opens over the page, as before
+const MENU_WIDTH = 200;
+const MIN_PAGE_WIDTH = 640;
 
 const EXAMPLES_TENDER = ["מה מועד ההגשה?", "אילו סעיפים בעייתיים יש במכרז?", "אילו משימות פתוחות נשארו?"];
 const EXAMPLES_ALL = ["אילו משימות באיחור?", "אילו מועדים יש בשבוע הקרוב?", "מה הסטטוס של כל המכרזים?"];
@@ -30,6 +51,21 @@ const EXAMPLES_ALL = ["אילו משימות באיחור?", "אילו מועד�
 // The reply is shown as plain text: bold marks are dropped and list marks become bullets
 function plain(text: string) {
   return text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^\s*[*-]\s+/gm, "• ");
+}
+
+// The questions and direct answers since the last AI answer: n8n did not see them, so they go
+// along with an AI question as context (ADR-42)
+function recentDirect(messages: AssistantMessage[]) {
+  const pairs: { q: string; a: string }[] = [];
+  for (let i = messages.length - 1; i > 0; i--) {
+    const m = messages[i];
+    if (m.role !== "assistant") continue;
+    if (m.mode !== "direct") break;
+    const q = messages[i - 1];
+    if (q.role === "user") pairs.unshift({ q: q.text, a: m.text });
+    if (pairs.length >= MAX_RECENT) break;
+  }
+  return pairs;
 }
 
 export function Assistant() {
@@ -43,7 +79,20 @@ export function Assistant() {
   const [conversation, setConversation] = useState<string | null>(initial.conversation);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ code: string; question: string } | null>(null);
+  const [error, setError] = useState<{ code: string; question: string; retryAfter?: number; daily?: boolean } | null>(null);
+  const [followUp, setFollowUp] = useState<unknown>(initial.followUp ?? null);
+  // Read once from this browser; the panel starts closed, so the server render matches
+  const [width, setWidth] = useState(() => {
+    if (typeof window === "undefined") return DEFAULT_WIDTH;
+    try {
+      const saved = Number(localStorage.getItem(WIDTH_KEY));
+      return saved ? clampWidth(saved) : DEFAULT_WIDTH;
+    } catch {
+      return DEFAULT_WIDTH;
+    }
+  });
+  // Seconds since the question was sent, for the progress line
+  const [elapsed, setElapsed] = useState(0);
   const [expiredNotice, setExpiredNotice] = useState(false);
   // The tender whose context was switched off; another tender page brings the context back
   const [unscopedId, setUnscopedId] = useState<string | null>(null);
@@ -57,8 +106,32 @@ export function Assistant() {
   const busyRef = useRef(false);
 
   useEffect(() => {
-    saveConversation({ conversation, messages });
-  }, [conversation, messages]);
+    saveConversation({ conversation, messages, followUp });
+  }, [conversation, messages, followUp]);
+
+  // On a wide enough computer screen the page moves aside for the open panel (AppShell reads
+  // --assistant-width), so the user can keep working beside it
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = () => {
+      const room = window.innerWidth - MENU_WIDTH - width >= MIN_PAGE_WIDTH;
+      if (open && !mobile && room) root.style.setProperty("--assistant-width", `${width}px`);
+      else root.style.removeProperty("--assistant-width");
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => {
+      window.removeEventListener("resize", apply);
+      root.style.removeProperty("--assistant-width");
+    };
+  }, [open, mobile, width]);
+
+  useEffect(() => {
+    if (!busy) return;
+    const started = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 767px)");
@@ -106,22 +179,34 @@ export function Assistant() {
     const question = text.trim();
     if (!question || question.length > MAX_LENGTH || busyRef.current) return;
     busyRef.current = true;
+    setElapsed(0);
     setBusy(true);
     setError(null);
     setExpiredNotice(false);
     setInput("");
     setMessages((m) => [...m, { role: "user", text: question }]);
+    let quota: { retryAfter?: number; daily?: boolean } = {};
     try {
       const res = await fetch("/api/assistant/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversation, message: question, tender_id: contextTender?.id ?? null }),
+        body: JSON.stringify({
+          conversation,
+          message: question,
+          tender_id: contextTender?.id ?? null,
+          follow_up: followUp,
+          recent: recentDirect(messages),
+        }),
       });
       const data = (await res.json().catch(() => null)) as {
         conversation?: string;
         expired?: boolean;
         reply?: string;
         sources?: { label: string; href: string }[];
+        mode?: "direct" | "ai";
+        follow_up?: unknown;
+        retry_after?: number;
+        daily?: boolean;
         error?: string;
       } | null;
       if (data?.conversation) setConversation(data.conversation);
@@ -132,8 +217,12 @@ export function Assistant() {
       }
       if (res.ok && data?.reply) {
         const reply = data.reply;
-        setMessages((m) => [...m, { role: "assistant", text: plain(reply), sources: data.sources ?? [] }]);
+        const mode = data.mode === "direct" ? "direct" : "ai";
+        setMessages((m) => [...m, { role: "assistant", text: plain(reply), sources: data.sources ?? [], mode }]);
+        // A direct answer can be followed up ("ומה מהן באיחור?"); after an AI answer, n8n remembers
+        setFollowUp(mode === "direct" ? (data.follow_up ?? null) : null);
       } else {
+        quota = { retryAfter: data?.retry_after, daily: data?.daily };
         throw new Error(data?.error && ERRORS[data.error] ? data.error : "failed");
       }
     } catch (err) {
@@ -141,7 +230,7 @@ export function Assistant() {
       // The question goes back to the input, and leaves the list
       setMessages((m) => (m.at(-1)?.role === "user" && m.at(-1)?.text === question ? m.slice(0, -1) : m));
       setInput(question);
-      setError({ code, question });
+      setError({ code, question, ...(code === "quota" ? quota : {}) });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -154,6 +243,7 @@ export function Assistant() {
     const old = conversation;
     setMessages([]);
     setConversation(null);
+    setFollowUp(null);
     setError(null);
     setExpiredNotice(false);
     setInput("");
@@ -189,6 +279,43 @@ export function Assistant() {
     }
   }
 
+  // Width by dragging the inner edge (the panel is on the left, so the edge is its right side)
+  function startResize(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => setWidth(clampWidth(ev.clientX));
+    const stop = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", stop);
+      handle.removeEventListener("pointercancel", stop);
+      setWidth((w) => {
+        try {
+          localStorage.setItem(WIDTH_KEY, String(w));
+        } catch {
+          // Not kept; the width still applies now
+        }
+        return w;
+      });
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
+  }
+  function resizeByKey(e: React.KeyboardEvent) {
+    const step = e.key === "ArrowRight" ? 40 : e.key === "ArrowLeft" ? -40 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = clampWidth(width + step);
+    setWidth(next);
+    try {
+      localStorage.setItem(WIDTH_KEY, String(next));
+    } catch {
+      // Not kept
+    }
+  }
+
+  const progress = elapsed < 2 ? "בודק את השאלה…" : elapsed < 5 ? "אוסף את הנתונים ומנסח תשובה…" : `מנסח תשובה… (${elapsed} שניות)`;
   const tooLong = input.trim().length > MAX_LENGTH;
   const examples = tender ? EXAMPLES_TENDER : EXAMPLES_ALL;
 
@@ -199,11 +326,18 @@ export function Assistant() {
           ref={launcherRef}
           type="button"
           onClick={openPanel}
-          aria-label="עוזר המכרזים"
+          aria-label={busy ? "עוזר המכרזים (מנסח תשובה)" : messages.length ? "עוזר המכרזים (שיחה פתוחה)" : "עוזר המכרזים"}
           title="עוזר המכרזים"
           className="fixed bottom-4 left-4 z-40 inline-flex size-14 items-center justify-center rounded-full bg-accent text-white shadow-dialog transition-colors hover:bg-accent-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text md:bottom-6 md:left-6"
         >
-          <MessageCircle size={26} strokeWidth={1.75} />
+          {busy ? (
+            <Loader2 size={26} strokeWidth={1.75} className="motion-safe:animate-spin" aria-hidden />
+          ) : (
+            <MessageCircle size={26} strokeWidth={1.75} aria-hidden />
+          )}
+          {messages.length > 0 && !busy && (
+            <span aria-hidden className="absolute top-1 right-1 size-3 rounded-full border-2 border-white bg-ink" />
+          )}
         </button>
       )}
 
@@ -214,8 +348,24 @@ export function Assistant() {
           aria-modal={mobile}
           aria-labelledby="assistant-title"
           onKeyDown={onPanelKeyDown}
-          className="fixed inset-0 z-50 flex flex-col bg-white text-text motion-safe:animate-fade-in md:inset-auto md:top-12 md:bottom-0 md:left-0 md:z-40 md:w-[400px] md:border-r md:border-line md:shadow-dialog"
+          style={mobile ? undefined : { width }}
+          className="fixed inset-0 z-50 flex flex-col bg-white text-text motion-safe:animate-fade-in md:inset-auto md:top-12 md:bottom-0 md:left-0 md:z-40 md:border-r md:border-line md:shadow-dialog"
         >
+          {!mobile && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="רוחב העוזר"
+              aria-valuemin={MIN_WIDTH}
+              aria-valuemax={760}
+              aria-valuenow={width}
+              tabIndex={0}
+              title="גרירה משנה את רוחב העוזר"
+              onPointerDown={startResize}
+              onKeyDown={resizeByKey}
+              className="absolute inset-y-0 -right-1.5 z-10 w-3 cursor-col-resize touch-none after:absolute after:inset-y-0 after:right-1.5 after:w-px after:bg-transparent hover:after:bg-accent focus-visible:outline-2 focus-visible:outline-text"
+            />
+          )}
           <div className="flex items-center justify-between gap-2 border-b border-line ps-4 pe-2 py-2">
             <h2 id="assistant-title" className="text-h2">
               עוזר המכרזים
@@ -229,13 +379,15 @@ export function Assistant() {
               >
                 שיחה חדשה
               </Button>
+              {/* Minimizing keeps the conversation and its memory; the round button opens it again */}
               <button
                 type="button"
                 onClick={closePanel}
-                aria-label="סגירת העוזר"
+                aria-label="מזעור העוזר"
+                title="מזעור (השיחה נשמרת)"
                 className="inline-flex size-11 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text focus-visible:outline-2 focus-visible:outline-text md:size-9"
               >
-                <X size={20} strokeWidth={1.75} />
+                <Minus size={20} strokeWidth={1.75} />
               </button>
             </div>
           </div>
@@ -291,6 +443,9 @@ export function Assistant() {
                     className="max-w-[92%] self-end rounded-card border border-line bg-white px-3 py-2 text-body whitespace-pre-wrap"
                   >
                     {m.text}
+                    {m.mode && (
+                      <p className="mt-2 text-small text-muted">{m.mode === "direct" ? "מהנתונים במערכת, בלי AI" : "תשובת AI"}</p>
+                    )}
                     {m.sources.length > 0 && (
                       <p className="mt-2 text-small text-muted">
                         מקור:{" "}
@@ -315,13 +470,13 @@ export function Assistant() {
               {busy && (
                 <li className="inline-flex items-center gap-2 self-end rounded-card border border-line px-3 py-2 text-body text-muted">
                   <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden />
-                  העוזר חושב…
+                  {progress}
                 </li>
               )}
             </ul>
             {error && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-control bg-accent-tint px-3 py-2 text-small text-accent">
-                <span>{ERRORS[error.code]}</span>
+                <span>{errorText(error)}</span>
                 <Button variant="secondary" size="sm" onClick={() => send(error.question)} disabled={busy}>
                   ניסיון חוזר
                 </Button>
@@ -367,7 +522,7 @@ export function Assistant() {
               </p>
             )}
             <p id="assistant-note" className="mt-2 text-small text-muted">
-              השאלה נשלחת לשירות AI חיצוני. אין לכתוב בה שם חברה, שמות לקוחות או מידע פנימי.
+              שאלות על משימות, מועדים וסטטוסים נענות מהמערכת. שאלות על תוכן המכרזים נשלחות לשירות AI חיצוני, ולכן אין לכתוב בהן שם חברה, שמות לקוחות או מידע פנימי.
             </p>
           </form>
 

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/db/server";
 import { assistantConfig } from "@/lib/assistant/config";
-import { israelDate, loadDirectory, privacyMapFor } from "@/lib/assistant/data";
+import { demoOnly, getTenderAnalysis, israelDate, loadDirectory, privacyMapFor } from "@/lib/assistant/data";
+import { answerDirect } from "@/lib/assistant/direct";
+import { followUpOf, readFollowUp, routeQuestion } from "@/lib/assistant/intent";
 import { resolveSources } from "@/lib/assistant/sources";
 import {
   aliasKey,
@@ -15,12 +17,24 @@ import {
 } from "@/lib/assistant/tokens";
 import { requestAssistantReply, resetAssistantMemory } from "@/lib/n8n";
 
-// A question to the AI assistant (PRD F16, ADR-39). n8n gets up to 60 seconds.
+// A question to the assistant (PRD F16, ADR-39, ADR-42). Operational questions are answered here
+// from the database, with no model. The rest go to n8n and the AI, which gets up to 60 seconds.
 export const maxDuration = 90;
 
 const MAX_QUESTION_LENGTH = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ERROR_STATUS = { quota: 429, timeout: 504, failed: 502 } as const;
+const MAX_RECENT = 4;
+const MAX_RECENT_LENGTH = 1500;
+
+// Recent questions and direct answers that n8n has not seen, as the browser sent them
+function readRecent(value: unknown): { q: string; a: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((x): x is { q: string; a: string } => Boolean(x) && typeof x.q === "string" && typeof x.a === "string")
+    .slice(-MAX_RECENT)
+    .map((x) => ({ q: x.q.slice(0, MAX_QUESTION_LENGTH), a: x.a.slice(0, MAX_RECENT_LENGTH) }));
+}
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -72,15 +86,66 @@ export async function POST(request: Request) {
   const sid = sessionId(secret, conversation);
   const nextToken = conversationToken(secret, conversation, now);
 
-  // Names are read with the user's own client and replaced by aliases before anything leaves
-  let map;
+  // The names: all of them for the privacy layer; for answers only the tenders the assistant may
+  // read (in dummy-data mode, the approved demo tenders, ADR-41)
+  let all;
   try {
-    map = privacyMapFor(aliasKey(secret, sid), await loadDirectory(supabase), config.blockedTerms);
+    all = await loadDirectory(supabase);
   } catch {
     console.error("[assistant] chat: could not load the directory");
     return json({ error: "failed", conversation: nextToken, expired }, 500);
   }
+  const dir = demoOnly(all, config.demoFilter);
+  const route = routeQuestion({
+    question: message,
+    tenders: dir.tenders,
+    members: all.members,
+    pageTenderId: tenderId,
+    followUp: readFollowUp(body?.follow_up),
+  });
+
+  // Operational questions and clarifications: answered here, without n8n or the model
+  if (route.kind !== "ai") {
+    try {
+      const answer =
+        route.kind === "clarify"
+          ? { reply: route.reply, sources: [] }
+          : await answerDirect(supabase, { tenders: dir.tenders, members: all.members }, route.intent, now);
+      const kind = route.kind === "clarify" ? "clarify" : route.intent.kind;
+      console.log(`[assistant] chat: direct ${kind} in ${Date.now() - started}ms`);
+      return json({
+        conversation: nextToken,
+        expired,
+        reply: answer.reply,
+        sources: answer.sources,
+        mode: "direct",
+        follow_up: route.kind === "direct" ? followUpOf(route.intent) : null,
+      });
+    } catch {
+      console.error("[assistant] chat: direct answer failed");
+      return json({ error: "failed", conversation: nextToken, expired }, 500);
+    }
+  }
+
+  // Questions for the AI. Names become aliases before anything leaves the app.
+  const map = privacyMapFor(aliasKey(secret, sid), all, config.blockedTerms);
+  const srcKey = sourceKey(secret, sid);
   const tenderRef = tenderId ? map.tenderName(tenderId) : null;
+  let data: unknown[] | null = null;
+  if (route.tenderIds) {
+    try {
+      data = await Promise.all(
+        route.tenderIds.map((id) => getTenderAnalysis(supabase, dir, map, srcKey, { tender_name: map.tenderName(id) }, now)),
+      );
+    } catch {
+      console.error("[assistant] chat: could not load the analysis");
+      return json({ error: "failed", conversation: nextToken, expired }, 500);
+    }
+  }
+  const recent = readRecent(body?.recent)
+    .map((x) => `שאלה: ${map.scrub(x.q)}\nתשובה: ${map.scrub(x.a)}`)
+    .join("\n\n");
+  const prepared = Date.now();
 
   const result = await requestAssistantReply(target, {
     action: "chat",
@@ -91,20 +156,34 @@ export async function POST(request: Request) {
     locale: "he",
     app_origin: appOrigin(request),
     tool_token: toolToken(secret, sid, now),
+    data,
+    recent,
   });
+  const n8nMs = Date.now() - prepared;
   if (!result.ok) {
-    console.log(`[assistant] chat: ${result.error} in ${Date.now() - started}ms`);
-    return json({ error: result.error, conversation: nextToken, expired }, ERROR_STATUS[result.error]);
+    console.log(`[assistant] chat: ai ${result.error} in ${Date.now() - started}ms (n8n ${n8nMs}ms)`);
+    return json(
+      {
+        error: result.error,
+        conversation: nextToken,
+        expired,
+        ...(result.retryAfter ? { retry_after: result.retryAfter } : {}),
+        ...(result.daily ? { daily: true } : {}),
+      },
+      ERROR_STATUS[result.error],
+    );
   }
 
   let sources: Awaited<ReturnType<typeof resolveSources>> = { sources: [], dropped: result.source_ids.length };
   try {
-    sources = await resolveSources(supabase, sourceKey(secret, sid), result.source_ids);
+    sources = await resolveSources(supabase, srcKey, result.source_ids);
   } catch {
     console.error("[assistant] chat: could not load sources");
   }
+  // Model calls: one per tool call, plus the answer
+  const calls = result.toolCalls === null ? "?" : String(result.toolCalls + 1);
   console.log(
-    `[assistant] chat: ok in ${Date.now() - started}ms (${sources.sources.length} sources, ${sources.dropped} dropped)`,
+    `[assistant] chat: ai ok in ${Date.now() - started}ms (prep ${prepared - started}ms, n8n ${n8nMs}ms, ${data ? "data given" : "tools"}, model calls ${calls}, ${sources.sources.length} sources, ${sources.dropped} dropped)`,
   );
-  return json({ conversation: nextToken, expired, reply: map.restore(result.reply), sources: sources.sources });
+  return json({ conversation: nextToken, expired, reply: map.restore(result.reply), sources: sources.sources, mode: "ai" });
 }

@@ -84,8 +84,11 @@ export function AppShell({ children, assistant = false }: { children: ReactNode;
           </div>
         </aside>
 
-        {/* With the assistant, extra space at the bottom lets the last content scroll above its button */}
-        <main className={`min-w-0 flex-1 p-4 md:p-6 ${assistant ? "pb-24 md:pb-24" : ""}`}>
+        {/* With the assistant, extra space at the bottom lets the last content scroll above its button.
+            On a computer the open panel sets --assistant-width, so the page moves aside instead of hiding under it. */}
+        <main
+          className={`@container min-w-0 flex-1 p-4 md:p-6 ${assistant ? "pb-24 md:pb-24 md:pl-[calc(1.5rem+var(--assistant-width,0px))]" : ""}`}
+        >
           <ToastProvider raised={assistant}>{children}</ToastProvider>
         </main>
       </div>

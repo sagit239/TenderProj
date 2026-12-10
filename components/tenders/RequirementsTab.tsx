@@ -131,7 +131,7 @@ export function RequirementsTab({ tenderId, items, tasks, members, tasksHref }: 
       {items.length > 0 && (
         <>
           <SortSelect sorting={sorting} id="requirements-sort" />
-          <div className="hidden overflow-hidden rounded-table border border-line bg-white xl:block">
+          <div className="hidden overflow-hidden rounded-table border border-line bg-white @5xl:block">
             <table className="w-full table-fixed">
               <thead className="bg-table-head">
                 <tr className="text-small text-muted">
@@ -202,7 +202,7 @@ export function RequirementsTab({ tenderId, items, tasks, members, tasksHref }: 
             </table>
           </div>
 
-          <ul className="flex flex-col gap-2 xl:hidden">
+          <ul className="flex flex-col gap-2 @5xl:hidden">
             {sorted.map((r) => {
               const own = tasksOf(r);
               return (

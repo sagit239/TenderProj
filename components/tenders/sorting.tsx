@@ -78,7 +78,7 @@ export function SortTh({
 export function SortSelect({ sorting, id }: { sorting: Sorting; id: string }) {
   const flipLabel = sorting.desc ? "היפוך הסדר (עכשיו בסדר יורד)" : "היפוך הסדר (עכשיו בסדר עולה)";
   return (
-    <div className="mb-3 flex items-center gap-2 xl:hidden">
+    <div className="mb-3 flex items-center gap-2 @5xl:hidden">
       <label htmlFor={id} className="shrink-0 text-small text-muted">
         מיון לפי
       </label>

@@ -100,7 +100,7 @@ export function TasksTab({ tenderId, items, members, deadlines, requirements }: 
       ) : (
         <>
           <SortSelect sorting={sorting} id="tasks-sort" />
-          <div className="hidden overflow-hidden rounded-table border border-line bg-white xl:block">
+          <div className="hidden overflow-hidden rounded-table border border-line bg-white @5xl:block">
             <table className="w-full table-fixed">
               <thead className="bg-table-head">
                 <tr className="border-b border-line text-small text-muted">
@@ -156,7 +156,7 @@ export function TasksTab({ tenderId, items, members, deadlines, requirements }: 
             </table>
           </div>
 
-          <ul className="flex flex-col gap-2 xl:hidden">
+          <ul className="flex flex-col gap-2 @5xl:hidden">
             {sorted.map((t) => {
               const late = isOverdue({ due_at: t.due_at, is_done: doneOf(t) }, now);
               return (

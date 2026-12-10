@@ -167,11 +167,18 @@ export type AssistantChatRequest = {
   locale: "he";
   app_origin: string;
   tool_token: string;
+  // The analysis of the tenders the question is about, already with aliases (ADR-42): with it the
+  // model answers in one call, without the tools. null: the model uses the tools.
+  data: unknown[] | null;
+  // Recent questions and answers that the app answered itself, with aliases, so the AI knows them
+  recent: string;
 };
 
 export type AssistantReply =
-  | { ok: true; reply: string; source_ids: string[] }
-  | { ok: false; error: "quota" | "timeout" | "failed" };
+  | { ok: true; reply: string; source_ids: string[]; toolCalls: number | null }
+  // retryAfter: seconds until the AI service accepts questions again, when it said so.
+  // daily: the daily quota is used up (not the per-minute one).
+  | { ok: false; error: "quota" | "timeout" | "failed"; retryAfter?: number; daily?: boolean };
 
 export async function requestAssistantReply(
   target: AssistantTarget,
@@ -190,8 +197,15 @@ export async function requestAssistantReply(
   const raw = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed;
   const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   if (res.status === 429 || data.error_code === "quota") {
-    console.error(`[n8n] assistant: usage limit (${res.status})`);
-    return { ok: false, error: "quota" };
+    const retryAfter = Number(data.retry_after);
+    const daily = data.quota_scope === "day";
+    console.error(`[n8n] assistant: usage limit (${res.status}${daily ? ", daily" : ""})`);
+    return {
+      ok: false,
+      error: "quota",
+      ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfter: Math.min(Math.ceil(retryAfter), 86_400) } : {}),
+      ...(daily ? { daily } : {}),
+    };
   }
   if (!res.ok) {
     console.error(`[n8n] assistant: webhook answered ${res.status}`);
@@ -205,7 +219,8 @@ export async function requestAssistantReply(
   const ids = Array.isArray(data.source_ids)
     ? data.source_ids.filter((x): x is string => typeof x === "string").slice(0, MAX_SOURCE_IDS)
     : [];
-  return { ok: true, reply: data.reply.trim().slice(0, MAX_REPLY_LENGTH), source_ids: ids };
+  const toolCalls = Number.isInteger(data.tool_calls) ? (data.tool_calls as number) : null;
+  return { ok: true, reply: data.reply.trim().slice(0, MAX_REPLY_LENGTH), source_ids: ids, toolCalls };
 }
 
 // Deletes the memory of one conversation in n8n. Never throws; a failure is only logged.
