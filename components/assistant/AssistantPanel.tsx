@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Loader2, MessageCircle, Minus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -70,11 +70,20 @@ function recentDirect(messages: AssistantMessage[]) {
   return pairs;
 }
 
+// False on the server and while React hydrates the page, true right after (React re-renders then).
+// What the browser keeps in storage must not change that first render, or it would differ from the
+// HTML the server sent (React error #418).
+const noSubscribe = () => () => {};
+function useHydrated() {
+  return useSyncExternalStore(noSubscribe, () => true, () => false);
+}
+
 // ai: whether questions about tender content go to the AI (ADR-43); without it, operational only
 export function Assistant({ ai = false }: { ai?: boolean }) {
   const tender = useAssistantTender();
   const [open, setOpen] = useState(false);
-  // Read once from this tab's storage. The panel starts closed, so the server render matches.
+  const hydrated = useHydrated();
+  // Read once from this tab's storage; shown on the launcher only after hydration (hasConversation)
   const [initial] = useState(() =>
     typeof window === "undefined" ? { conversation: null, messages: [] } : loadConversation(),
   );
@@ -84,7 +93,7 @@ export function Assistant({ ai = false }: { ai?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ code: string; question: string; retryAfter?: number; daily?: boolean } | null>(null);
   const [followUp, setFollowUp] = useState<unknown>(initial.followUp ?? null);
-  // Read once from this browser; the panel starts closed, so the server render matches
+  // Read once from this browser; used only by the panel, which always starts closed
   const [width, setWidth] = useState(() => {
     if (typeof window === "undefined") return DEFAULT_WIDTH;
     try {
@@ -320,6 +329,8 @@ export function Assistant({ ai = false }: { ai?: boolean }) {
 
   const progress = elapsed < 2 ? "בודק את השאלה…" : elapsed < 5 ? "אוסף את הנתונים ומנסח תשובה…" : `מנסח תשובה… (${elapsed} שניות)`;
   const tooLong = input.trim().length > MAX_LENGTH;
+  // The saved conversation shows on the launcher only after hydration, like the server render
+  const hasConversation = hydrated && messages.length > 0;
   const examples = tender ? (ai ? EXAMPLES_TENDER : EXAMPLES_TENDER_NO_AI) : EXAMPLES_ALL;
 
   return (
@@ -329,7 +340,7 @@ export function Assistant({ ai = false }: { ai?: boolean }) {
           ref={launcherRef}
           type="button"
           onClick={openPanel}
-          aria-label={busy ? "עוזר המכרזים (מנסח תשובה)" : messages.length ? "עוזר המכרזים (שיחה פתוחה)" : "עוזר המכרזים"}
+          aria-label={busy ? "עוזר המכרזים (מנסח תשובה)" : hasConversation ? "עוזר המכרזים (שיחה פתוחה)" : "עוזר המכרזים"}
           title="עוזר המכרזים"
           className="fixed bottom-4 left-4 z-40 inline-flex size-14 items-center justify-center rounded-full bg-accent text-white shadow-dialog transition-colors hover:bg-accent-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text md:bottom-6 md:left-6"
         >
@@ -338,7 +349,7 @@ export function Assistant({ ai = false }: { ai?: boolean }) {
           ) : (
             <MessageCircle size={26} strokeWidth={1.75} aria-hidden />
           )}
-          {messages.length > 0 && !busy && (
+          {hasConversation && !busy && (
             <span aria-hidden className="absolute top-1 right-1 size-3 rounded-full border-2 border-white bg-ink" />
           )}
         </button>
