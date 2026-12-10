@@ -227,7 +227,7 @@ async function deadlinesAnswer(db: SupabaseClient, data: DirectData, intent: Ext
     (d) =>
       `• ${formatDue(d.due_at, d.has_time)} — ${d.title} (${DEADLINE_TYPE_LABELS[d.type] ?? d.type})${single ? "" : ` — ${byId.get(d.tender_id)!.name}`}`,
   );
-  const head = rows.length === 1 ? `נמצא מועד אחד: ${what.replace(/^מועדי הגשה קרובים|^מועדים קרובים/, (m) => (m.startsWith("מועדי") ? "מועד הגשה קרוב" : "קרוב"))}` : `נמצאו ${rows.length} ${what}`;
+  const head = rows.length === 1 ? `נמצא מועד אחד: ${what.replace(/^מועדי הגשה קרובים|^מועדים קרובים/, (m) => (m === "מועדי הגשה קרובים" ? "מועד הגשה קרוב" : "קרוב"))}` : `נמצאו ${rows.length} ${what}`;
   return { reply: `${head}:\n${lines(items)}`, sources: sourcesOfDeadlines(rows.slice(0, MAX_LINKS), byId) };
 }
 

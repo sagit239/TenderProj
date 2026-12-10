@@ -138,6 +138,8 @@ const THIS_TENDER = /(?:ב|של\s+|ל)?ה?מכרז\s+(?:הזה|הזאת|הנוכ
 const NAMED_TENDER = /(?:^|\s)(?:ב|של\s+|ל|ש)?מכרז\s+(?!הזה|הזאת|הנוכחי|ש|אחר|כלשהו)(\S+(?:\s+\S+)?)/;
 // "משויכות ל-X", "באחריות X": X is caught to tell the user no such team member exists
 const NAMED_PERSON = /(?:משויכ\S*|באחריות|מוטלות\s+על)\s+(?:ל-?|ל|על\s+)?(\S+(?:\s+\S+)?)/;
+// "המשימות של זבולון": a name after "של" (not a tender: "המשימות של המכרז", "של מכרז הכפפות")
+const TASKS_OF_PERSON = /משימ\S*\s+(?:\S+\s+)?של\s+(?!ה?מכרז|כל|ה?צוות|אף)([^\s?!.,]+)/;
 const NOT_A_NAME = new Set(["מי", "מישהו", "אף", "אחד", "אף אחד", "לי", "אליי", "אותי", "כל", "צוות", "המשימות", "משימות"]);
 
 function readState(q: string): TaskState | null {
@@ -174,8 +176,16 @@ function readStatuses(q: string): { statuses: TenderStatus[] | null; label: stri
 const quote = (s: string) => `"${s.trim()}"`;
 const listNames = (items: { name: string }[]) => items.map((t) => `• ${t.name}`).join("\n");
 
+// A request to change something ("סמן את המשימה כבוצעה", "תשנה את הסטטוס"). The assistant is
+// read-only, so it says so without reading data or calling the model.
+const ACTION =
+  /^(?:(?:בבקשה|אנא|נא|אפשר|תוכלי?|תוכלו)\s+)?(?:ת?סמנ?[ןי]?|סמני|ת?שנ[הי]|ת?עדכ[ןנ]י?|ת?מחק[י]?|הוס[ףפ]י?|תוסי[ףפ]י?|ת?צור|תיצור|ת?שלח[י]?|ת?העבר[י]?|תעביר|ת?הקצ[הי]|תקצה|ת?שיי[ךכ]י?|ת?סגור|ת?קבע|ת?בטל)(?:\s|$)|(?:כבוצע|כהושלמ|כסגור)/;
+export const ACTION_REPLY =
+  "אני יכול רק לענות על שאלות, ולא לשנות דברים במערכת. אפשר לעשות את זה במסך המכרז: סימון \"בוצע\" ושיוך אחראים בלשונית \"משימות\", ושינוי סטטוס מהרשימה שבראש המסך.";
+
 export function routeQuestion(input: RouteInput): Route {
   const q = clean(input.question);
+  if (ACTION.test(q)) return { kind: "clarify", reply: ACTION_REPLY };
   const words = q.split(" ");
   const tenderIds = new Set(input.tenders.map((t) => t.id));
   const memberIds = new Set(input.members.map((m) => m.id));
@@ -222,9 +232,9 @@ export function routeQuestion(input: RouteInput): Route {
   if (memberMatches.length > 1) {
     return { kind: "clarify", reply: `נמצאו כמה אנשי צוות מתאימים. למי התכוונת?\n${listNames(memberMatches)}` };
   }
-  if (!memberId && ASSIGNED.test(q)) {
-    const person = q.match(NAMED_PERSON)?.[1]?.replace(/^ל-?/, "");
-    if (person && !NOT_A_NAME.has(person) && !NOT_A_NAME.has(person.split(" ")[0]) && !readState(person)) {
+  if (!memberId && (ASSIGNED.test(q) || TASKS_OF_PERSON.test(q))) {
+    const person = (q.match(NAMED_PERSON)?.[1] ?? q.match(TASKS_OF_PERSON)?.[1])?.replace(/^ל-?/, "").replace(/[?!.,]+$/, "");
+    if (person && !NOT_A_NAME.has(person) && !NOT_A_NAME.has(person.split(" ")[0]) && !readState(person) && !readPeriod(person) && !/^(?:כולם|היום|מחר|השבוע|החודש)$/.test(person)) {
       return { kind: "clarify", reply: `לא נמצא איש צוות בשם ${quote(person)}. אפשר לבדוק את השם ברשימת אנשי הצוות.` };
     }
   }

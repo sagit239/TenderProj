@@ -141,6 +141,27 @@ const direct = (r: Route) => (r.kind === "direct" ? r.intent : null);
   ok("AI question from such a page → not found, nothing sent", r.kind === "clarify", r);
 }
 
+// ---- "המשימות של X" with a name that does not exist (found on the Preview) ----
+{
+  const r = ask("אילו משימות של זבולון?");
+  ok("tasks of an unknown person → clarification, not all tasks", r.kind === "clarify" && /זבולון/.test((r as { reply: string }).reply), r);
+  const r2 = direct(ask("מה המשימות של דנה?"));
+  ok("tasks of a known person by first name", r2?.kind === "tasks" && r2.memberId === DANA, r2);
+  const r3 = direct(ask("מה המשימות של השבוע?"));
+  ok("\"של השבוע\" is a period, not a name", r3?.kind === "tasks" && r3.memberId === null, r3);
+  const r4 = direct(ask("אילו משימות של מכרז הכפפות פתוחות?"));
+  ok("\"של מכרז ...\" is a tender, not a name", r4?.kind === "tasks" && r4.tenderId === GLOVES, r4);
+}
+
+// ---- Requests to change something are refused, without data or AI ----
+for (const q of ["סמן בבקשה את המשימה 'הגשת ההצעה' במכרז הכפפות כבוצעה.", "תשנה את הסטטוס של מכרז הכפפות להוגש", "בבקשה תוסיף משימה לדנה", "שייך את המשימה לדנה"]) {
+  const r = ask(q);
+  ok(`action refused: ${q}`, r.kind === "clarify" && /לא לשנות/.test((r as { reply: string }).reply), r);
+}
+for (const q of ["אילו משימות סגורות?", "מי קבע את מועד ההגשה במכרז הכפפות?", "מה הסטטוס של מכרז הכפפות?", "אילו משימות הושלמו?", "שלושה מכרזים בהכנה?"]) {
+  ok(`not an action: ${q}`, ask(q).kind !== "clarify" || !/לא לשנות/.test(JSON.stringify(ask(q))), ask(q));
+}
+
 // ---- Follow-up questions ----
 {
   const first = direct(ask("אילו משימות משויכות לדנה?"))!;
