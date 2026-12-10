@@ -8,6 +8,10 @@ const MIN_WEBHOOK_SECRET = 16;
 const MIN_TOKEN_SECRET = 32;
 const LOG_EVERY_MS = 60_000;
 
+export type DemoFilter = { prefix: string; ids: string[] };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export type AssistantConfig =
   | { state: "off" }
   | { state: "invalid"; reason: string }
@@ -17,6 +21,9 @@ export type AssistantConfig =
       webhookSecret: string;
       tokenSecret: string;
       blockedTerms: string[];
+      // Dummy-data mode: only the approved tender ids whose name also starts with the prefix reach
+      // the tools (and so the model). Both are required on a Vercel Preview.
+      demoFilter: DemoFilter | null;
     };
 
 type Env = Record<string, string | undefined>;
@@ -61,7 +68,24 @@ export function readAssistantConfig(env: Env = process.env): AssistantConfig {
     .map((t) => t.trim())
     .filter((t) => t.length >= 2);
 
-  return { state: "ready", webhookUrl: url.toString(), webhookSecret, tokenSecret, blockedTerms };
+  const prefix = env.ASSISTANT_DEMO_TENDER_PREFIX?.trim() ?? "";
+  const rawIds = env.ASSISTANT_DEMO_TENDER_IDS?.trim() ?? "";
+  const ids = rawIds.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  let demoFilter: DemoFilter | null = null;
+  if (prefix || rawIds) {
+    // Half a filter is a mistake: both parts are needed, and every id must be a valid uuid
+    if (prefix.length < 2) return { state: "invalid", reason: "ASSISTANT_DEMO_TENDER_PREFIX must be at least 2 characters" };
+    if (!ids.length || !ids.every((id) => UUID.test(id))) {
+      return { state: "invalid", reason: "ASSISTANT_DEMO_TENDER_IDS must list tender ids, separated by commas" };
+    }
+    demoFilter = { prefix, ids };
+  }
+  // Fails closed: a Preview without the demo filter would send every tender's data to the model
+  if (env.VERCEL_ENV === "preview" && !demoFilter) {
+    return { state: "invalid", reason: "ASSISTANT_DEMO_TENDER_PREFIX and ASSISTANT_DEMO_TENDER_IDS are required on a Preview" };
+  }
+
+  return { state: "ready", webhookUrl: url.toString(), webhookSecret, tokenSecret, blockedTerms, demoFilter };
 }
 
 let lastLogged = 0;

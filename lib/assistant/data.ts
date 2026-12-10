@@ -28,6 +28,15 @@ export async function loadDirectory(db: SupabaseClient): Promise<Directory> {
   return { members: members.data ?? [], tenders: (tenders.data ?? []) as TenderRow[] };
 }
 
+// Dummy-data mode: keeps only the approved tender ids whose name also starts with the demo prefix
+// (both must match). No filter keeps every tender.
+export function demoOnly(dir: Directory, filter: { prefix: string; ids: string[] } | null): Directory {
+  if (!filter) return dir;
+  const p = normalizeName(filter.prefix);
+  const ids = new Set(filter.ids.map((id) => id.toLowerCase()));
+  return { ...dir, tenders: dir.tenders.filter((t) => ids.has(t.id.toLowerCase()) && normalizeName(t.name).startsWith(p)) };
+}
+
 export function privacyMapFor(key: string, dir: Directory, blockedTerms: string[]) {
   return new PrivacyMap(key, dir.members, dir.tenders, blockedTerms);
 }

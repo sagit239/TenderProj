@@ -86,6 +86,8 @@
 | `N8N_WEBHOOK_SECRET` | ערך 1 משלב 3 | סמני "Sensitive" |
 | `ASSISTANT_TOKEN_SECRET` | ערך 2 משלב 3 | סמני "Sensitive" |
 | `ASSISTANT_BLOCKED_TERMS` | לא חובה. למשל שם חברה, מופרד ב-`;` | |
+| `ASSISTANT_DEMO_TENDER_PREFIX` | `דמו -` | **חובה ב-Preview**, יחד עם המשתנה הבא (ADR-41) |
+| `ASSISTANT_DEMO_TENDER_IDS` | המזהים של מכרזי הדמה המאושרים, מופרדים בפסיק | **חובה ב-Preview.** רק מכרז שהמזהה שלו ברשימה **וגם** שמו מתחיל ב-`דמו -` מגיע לכלים של העוזר, ולכן למודל. בלי שני המשתנים העוזר ב-Preview כבוי |
 
 **לא מגדירים ב-Preview** (וודאי בשלב 0 שהם לא מגיעים אליו מהגדרה כללית):
 - `ASSISTANT_PRODUCTION_APPROVED`

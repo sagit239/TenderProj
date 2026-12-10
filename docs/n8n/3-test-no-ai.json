@@ -1,0 +1,892 @@
+{
+  "name": "Tender Assistant - Test (no AI)",
+  "nodes": [
+    {
+      "id": "336c4d76-8d44-4c6b-883a-67d1e5f340c0",
+      "name": "Receive Test Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tender-assistant-test",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "513b4eba-39dd-462d-a60f-7c8022402759",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Tender Assistant Webhook (Preview)"
+        }
+      }
+    },
+    {
+      "id": "2120d884-6947-4631-8419-b8a6af53b22a",
+      "name": "Route by Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e3387583-2bb5-4a76-aa2d-a3889f0b5bec",
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "reset",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reset"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "23d48dd9-5d90-42d5-af76-f65b3223f495",
+                    "leftValue": "={{ $json.body.action }}",
+                    "rightValue": "chat",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "chat"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "other"
+        }
+      }
+    },
+    {
+      "id": "283878ce-f037-47e8-aa1e-eb2221744357",
+      "name": "Delete Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryManager",
+      "typeVersion": 1.1,
+      "position": [
+        460,
+        0
+      ],
+      "parameters": {
+        "mode": "delete",
+        "deleteMode": "all"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "81e5e9a4-9bd3-44b4-bde8-0ab8e19e6185",
+      "name": "Simple Memory (Reset)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        460,
+        200
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Receive Test Request').first().json.body.session_id }}",
+        "contextWindowLength": 5
+      }
+    },
+    {
+      "id": "15278185-b835-4fe4-8108-393bc03367f0",
+      "name": "Respond Reset OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": true}",
+        "options": {}
+      }
+    },
+    {
+      "id": "ff37c15d-e5e3-45c6-b835-4b69a4a4d29c",
+      "name": "Check App Origin and Input",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "881a3a17-7d5e-4c40-9091-7dd84ea3f74c",
+              "leftValue": "={{ ['https://tender-proj-git-assistant-m15-sagit.vercel.app'].includes($json.body.app_origin) && /^[0-9a-f]{40}$/.test($json.body.session_id ?? '') && typeof $json.body.tool_token === 'string' && $json.body.tool_token.length > 0 && typeof $json.body.message === 'string' && $json.body.message.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "df4b0165-60b0-4096-9ffe-1467d01c6eb9",
+      "name": "Respond Rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        620
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": false, \"error_code\": \"tool_error\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "53a126ee-1fe4-4b07-a2de-c632eb65a4af",
+      "name": "Respond Bad Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        460,
+        760
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": false, \"error_code\": \"tool_error\"}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "7ce43fd6-cccb-4219-a76a-aa22c470f49e",
+      "name": "Pick Test Path",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        700,
+        400
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "6ad5a14f-06b0-431a-9b4f-5cd1c0e8d317",
+                    "leftValue": "={{ $json.body.message.includes('בדיקת מכסה') }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "quota"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "9305d0b0-0e2d-4263-86f8-9d5a039cfdea",
+                    "leftValue": "={{ $json.body.message.includes('בדיקת תקלה') }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "error"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7fa3bbb1-8bd0-458e-928e-e694ef5d1497",
+                    "leftValue": "={{ $json.body.message.includes('מה שאלתי') }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "memory"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "79fb42e7-35f4-4bc8-9d25-49809c01ce56",
+                    "leftValue": "={{ $json.body.message.includes('משימ') }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "operational"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "analysis"
+        }
+      }
+    },
+    {
+      "id": "efd05716-8a4a-403a-8713-0f4979853b1d",
+      "name": "Respond Quota",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": false, \"error_code\": \"quota\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "42fbfc89-fdc0-46c1-934d-80855ab53d2d",
+      "name": "Respond Model Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        280
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": false, \"error_code\": \"model_error\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "a7f0af55-3b6d-419f-bef4-5c7bf6feec36",
+      "name": "Read Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryManager",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        420
+      ],
+      "parameters": {
+        "options": {},
+        "simplifyOutput": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "129a40a5-67b4-4ba3-827d-9bdb2cc491e7",
+      "name": "Simple Memory (Read)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        980,
+        600
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Receive Test Request').first().json.body.session_id }}",
+        "contextWindowLength": 5
+      }
+    },
+    {
+      "id": "c2c9d13a-3302-407e-921a-3c19282fa125",
+      "name": "Build Memory Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        420
+      ],
+      "parameters": {
+        "jsCode": "// Finds the last question kept in memory; handles the output shapes of the memory node\nconst items = $input.all().map(i => i.json);\nconst flat = items.flatMap(j => Array.isArray(j.messages) ? j.messages : [j]);\nconst humans = flat\n  .map(m => m.human ?? (m.type === 'human' ? m.content : undefined) ?? m.kwargs?.content)\n  .filter(x => typeof x === 'string' && x);\nconst last = humans.at(-1);\nreturn [{ json: { reply: last ? `בדיקה בלי AI: השאלה הקודמת הייתה: ${last}` : 'בדיקה בלי AI: אין שאלות קודמות בשיחה הזו.', source_ids: [] } }];"
+      }
+    },
+    {
+      "id": "b17327d5-4f69-4ac1-824e-05d34282d455",
+      "name": "Call Get Operational Data",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        980,
+        760
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tender_name": "={{ $json.body.context?.tender_ref ?? '' }}",
+            "scope": "={{ $json.body.context?.tender_ref ? 'single' : 'all' }}",
+            "question": "={{ $json.body.message }}",
+            "tool_token": "={{ $json.body.message.includes('בדיקת אסימון') ? 'expired.invalid' : $json.body.tool_token }}",
+            "app_origin": "={{ $json.body.app_origin }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tender_name",
+              "displayName": "tender_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "scope",
+              "displayName": "scope",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tool_token",
+              "displayName": "tool_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "app_origin",
+              "displayName": "app_origin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "ab9e4644-3ae5-40db-9f83-2e4bb8bf93a2",
+      "name": "Build Operational Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        740
+      ],
+      "parameters": {
+        "jsCode": "// A fixed reply instead of a model: counts from the user's own operational code\nconst r = $input.first().json;\nconst first = (r.overdue_tasks ?? [])[0];\nconst reply = r.found\n  ? `בדיקה בלי AI: ${r.overdue_tasks.length} משימות באיחור, ${r.open_tasks.length} פתוחות ו-${r.completed_tasks.length} שהושלמו.` +\n    (first ? `\\nלמשל: ${first.task} (${first.tender_name}, אחראי: ${first.assigned_to ?? 'לא שויך'}).` : '')\n  : `בדיקה בלי AI: ${r.message}` + (r.candidates ? `\\nאפשרויות: ${r.candidates.join(', ')}` : '');\nreturn [{ json: { reply, source_ids: [] } }];"
+      }
+    },
+    {
+      "id": "f9385331-8585-42e2-a914-3f52c1a40fa3",
+      "name": "Call Get Tender Analysis",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        980,
+        980
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tender_name": "={{ $json.body.context?.tender_ref ?? ($json.body.message.match(/מכרז [A-Z0-9]{3,8}/)?.[0] ?? '') }}",
+            "question": "={{ $json.body.message }}",
+            "tool_token": "={{ $json.body.message.includes('בדיקת אסימון') ? 'expired.invalid' : $json.body.tool_token }}",
+            "app_origin": "={{ $json.body.app_origin }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "tender_name",
+              "displayName": "tender_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tool_token",
+              "displayName": "tool_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "app_origin",
+              "displayName": "app_origin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "45f1bbf7-b9bc-47a8-b25b-1c7a841b9712",
+      "name": "Build Analysis Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        960
+      ],
+      "parameters": {
+        "jsCode": "// A fixed reply instead of a model, with two real source ids and one invented id the app must drop\nconst r = $input.first().json;\nif (r.found !== true) {\n  return [{ json: { reply: `בדיקה בלי AI: ${r.message}` + (r.candidates ? `\\nאפשרויות: ${r.candidates.join(', ')}` : ''), source_ids: [] } }];\n}\nconst issue = (r.issues ?? [])[0];\nconst deadline = (r.deadlines ?? [])[0];\nconst owner = (r.tasks ?? []).find(t => t.assigned_to)?.assigned_to;\nconst ids = [...(issue?.source_ids ?? []).slice(0, 1), ...(deadline?.source_ids ?? []).slice(0, 1), 'dAAAAAAAAAAAAAAAAAAAAAA0.AAAAAAAAAAAA'];\nreturn [{ json: {\n  reply: `בדיקה בלי AI: ב${r.tender_name} מועד ההגשה הוא ${r.submission_deadline ?? 'לא ידוע'}.` +\n    (issue ? `\\nסעיף בעייתי ראשון: ${issue.title}.` : '') +\n    (owner ? `\\nאחראי על משימה: ${owner}.` : ''),\n  source_ids: ids,\n} }];"
+      }
+    },
+    {
+      "id": "c6fee6f5-f8fb-4184-8ea5-5c6bbd49ef02",
+      "name": "Respond Tool Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1220,
+        1160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\": false, \"error_code\": \"tool_error\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "17638b82-a7b4-4e17-8c35-5e131144ea64",
+      "name": "Respond with Reply",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1480,
+        740
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, reply: $json.reply, source_ids: $json.source_ids }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "021f7a00-a9db-49dc-a761-5f9ae3342c31",
+      "name": "Remember This Turn",
+      "type": "@n8n/n8n-nodes-langchain.memoryManager",
+      "typeVersion": 1.1,
+      "position": [
+        1720,
+        740
+      ],
+      "parameters": {
+        "mode": "insert",
+        "insertMode": "insert",
+        "messages": {
+          "messageValues": [
+            {
+              "type": "user",
+              "message": "={{ $('Receive Test Request').first().json.body.message }}"
+            },
+            {
+              "type": "ai",
+              "message": "={{ $json.reply }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1971b7da-040a-4acc-ab57-3548823d6835",
+      "name": "Simple Memory (Write)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1720,
+        940
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Receive Test Request').first().json.body.session_id }}",
+        "contextWindowLength": 5
+      }
+    }
+  ],
+  "connections": {
+    "Receive Test Request": {
+      "main": [
+        [
+          {
+            "node": "Route by Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Action": {
+      "main": [
+        [
+          {
+            "node": "Delete Conversation Memory",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check App Origin and Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Bad Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Conversation Memory": {
+      "main": [
+        [
+          {
+            "node": "Respond Reset OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory (Reset)": {
+      "ai_memory": [
+        [
+          {
+            "node": "Delete Conversation Memory",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory (Read)": {
+      "ai_memory": [
+        [
+          {
+            "node": "Read Conversation Memory",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory (Write)": {
+      "ai_memory": [
+        [
+          {
+            "node": "Remember This Turn",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check App Origin and Input": {
+      "main": [
+        [
+          {
+            "node": "Pick Test Path",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Test Path": {
+      "main": [
+        [
+          {
+            "node": "Respond Quota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Model Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Conversation Memory",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call Get Operational Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call Get Tender Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Conversation Memory": {
+      "main": [
+        [
+          {
+            "node": "Build Memory Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Memory Reply": {
+      "main": [
+        [
+          {
+            "node": "Respond with Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Get Operational Data": {
+      "main": [
+        [
+          {
+            "node": "Build Operational Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Tool Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Operational Reply": {
+      "main": [
+        [
+          {
+            "node": "Respond with Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Get Tender Analysis": {
+      "main": [
+        [
+          {
+            "node": "Build Analysis Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Tool Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Analysis Reply": {
+      "main": [
+        [
+          {
+            "node": "Respond with Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond with Reply": {
+      "main": [
+        [
+          {
+            "node": "Remember This Turn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

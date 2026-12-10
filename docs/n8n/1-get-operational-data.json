@@ -1,0 +1,118 @@
+{
+  "name": "Tender Assistant - Get Operational Data (Preview)",
+  "nodes": [
+    {
+      "id": "4dd5d92a-a681-416a-b33a-5dc37303047f",
+      "name": "Receive Operational Query",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "tender_name"
+            },
+            {
+              "name": "scope"
+            },
+            {
+              "name": "question"
+            },
+            {
+              "name": "tool_token"
+            },
+            {
+              "name": "app_origin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c65ab76b-a624-436f-9ab3-794056cdf9f7",
+      "name": "Fetch Operational Data from App",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.app_origin }}/api/assistant/tools/operational",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.tool_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tender_name: $json.tender_name ?? '', scope: $json.scope ?? '' }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Tender App Tools (Preview)"
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "id": "dd85f587-9e16-4c46-afef-213981f07932",
+      "name": "Filter Operational Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const normalize = v => String(v ?? '').replace(/[‎‏‪-‮⁦-⁩]/g,'').trim().replace(/^מכרז\\s+/, '').trim();\n// The data now comes from the app (Fetch Operational Data from App), not from a fixed list\nconst res = $input.first().json;\nconst data = Array.isArray(res.tenders) ? res.tenders : [];\nfunction classify(t,today) {\n const done=t.status==='הושלמה';\n const valid=typeof t.due_date==='string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(t.due_date) && !isNaN(Date.parse(t.due_date)) && new Date(t.due_date).toISOString().slice(0,10)===t.due_date;\n // Overdue is computed by the app, by the exact due time in Israel time (ADR-40)\n return {...t,is_done:done,is_overdue:!done && t.is_overdue===true};\n}\nfunction run(q,today) {\n const scope=String(q.scope??'').trim().toLowerCase();\n const name=normalize(q.tender_name);\n const base={source:'מערכת Tender Manager',as_of:today,scope};\n if (!['single','all'].includes(scope) || (scope==='single'&&!name)) return {...base,found:false,message:'יש לציין היקף ושם מכרז תקינים',tenders:[],overdue_tasks:[],open_tasks:[],completed_tasks:[]};\n const tenders=data.filter(t=>scope==='all'||normalize(t.tender_name)===name).map(t=>({...t,tasks:t.tasks.map(x=>classify(x,today))}));\n const tasks=tenders.flatMap(t=>t.tasks.map(x=>({...x,tender_name:t.tender_name})));\n return {...base,found:tenders.length>0,message:tenders.length?'':'לא נמצא מידע עבור המכרז המבוקש',tenders,overdue_tasks:tasks.filter(t=>t.is_overdue),open_tasks:tasks.filter(t=>!t.is_done),completed_tasks:tasks.filter(t=>t.is_done)};\n}\nconst today=$now.setZone('Asia/Jerusalem').toFormat('yyyy-MM-dd');\n// The query comes from the trigger; the app resolves a partial name to the tender's alias\nconst q0=$('Receive Operational Query').first().json;\nconst q={...q0,tender_name:res.resolved_tender_name ?? q0.tender_name};\nconst out=run(q,today);\nif (Array.isArray(res.candidates) && res.candidates.length) {\n out.message='נמצאו כמה מכרזים מתאימים. יש לבקש מהמשתמש לבחור מכרז אחד.';\n out.candidates=res.candidates;\n}\nreturn [{json:out}];"
+      }
+    }
+  ],
+  "connections": {
+    "Receive Operational Query": {
+      "main": [
+        [
+          {
+            "node": "Fetch Operational Data from App",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Operational Data from App": {
+      "main": [
+        [
+          {
+            "node": "Filter Operational Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

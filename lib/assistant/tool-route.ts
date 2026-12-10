@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/db/admin";
 import { assistantConfig } from "@/lib/assistant/config";
-import { loadDirectory, privacyMapFor } from "@/lib/assistant/data";
+import { demoOnly, loadDirectory, privacyMapFor } from "@/lib/assistant/data";
 import type { PrivacyMap } from "@/lib/assistant/privacy";
 import { aliasKey, checkToolToken, sourceKey } from "@/lib/assistant/tokens";
 
@@ -59,8 +59,11 @@ export async function handleToolRequest(
 
   try {
     const db = createAdminClient();
-    const dir = await loadDirectory(db);
-    const map = privacyMapFor(aliasKey(config.tokenSecret, sid), dir, config.blockedTerms);
+    const all = await loadDirectory(db);
+    // The privacy layer knows every name, so real names are still replaced by aliases. The tools
+    // only see the demo tenders when the demo filter is on (dummy-data tests).
+    const map = privacyMapFor(aliasKey(config.tokenSecret, sid), all, config.blockedTerms);
+    const dir = demoOnly(all, config.demoFilter);
     const result = await run({ db, dir, map, srcKey: sourceKey(config.tokenSecret, sid), body: body as Record<string, unknown> });
     log("200");
     return json(result);

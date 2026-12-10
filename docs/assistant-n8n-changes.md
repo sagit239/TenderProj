@@ -45,7 +45,9 @@
 
 - **שימוש:** הקריאות מתתי-התהליכים לכלים של המערכת.
 
-> הסודות נשמרים רק ב-Credentials, ולכן לא מופיעים ב-JSON של ה-Workflows ולא בהיסטוריית ההרצות.
+> הסודות נשמרים רק ב-Credentials, ולכן לא מופיעים ב-JSON של ה-Workflows.
+>
+> **היסטוריית ההרצות:** בקריאות מתתי-התהליכים לכלים, n8n מסתיר את ערכי ה-Credential (מופיע `**hidden**`, גם בהרצה שנכשלה). אבל נוד ה-Webhook שומר את **כל** הכותרות של הבקשה שנכנסת, כולל `X-Webhook-Secret`. לכן אסור לשמור הרצות של ה-Workflow הראשי, גם לא הרצות שנכשלו (שלב 6). זה נמצא בבדיקה על ה-Preview ב-9.12.2026.
 
 ---
 
@@ -394,14 +396,14 @@ return [{ json: { success: false, error_code: code } }];
 
 | הגדרה | ערך |
 |---|---|
-| Save failed production executions | Save |
+| Save failed production executions | Do not save |
 | Save successful production executions | Do not save |
 | Save manual executions | Do not save |
 | Save execution progress | Do not save |
 | Timeout Workflow | פעיל, `55` שניות. רק ב-Workflow הראשי |
 | Error Workflow | ראו למטה |
 
-> **הרצות שנכשלו נשמרות:** הן כוללות רק נתונים מסוננים, ואסימון שתוקפו פג אחרי 5 דקות.
+> **למה גם הרצות שנכשלו לא נשמרות:** כל הרצה שנשמרת כוללת את כותרות הבקשה, ובהן סוד ה-Webhook. ברשימת ההרצות עדיין רואים שהרצה נכשלה ומתי, בלי התוכן. כשצריך לחקור תקלה: מפעילים שמירה לזמן קצר, ובסיום מוחקים את ההרצות ומחליפים את הסוד (ב-Vercel, ב-Credential של ה-Webhook וב-Credential של הכלים).
 
 ### Workflow השגיאות
 שלושת ה-Workflows מפנים היום ל-Workflow השגיאות הקיים. **לא משנים אותו**, כי אוטומציות 1 ו-2 משתמשות בו.

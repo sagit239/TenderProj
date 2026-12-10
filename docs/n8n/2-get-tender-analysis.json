@@ -1,0 +1,115 @@
+{
+  "name": "Tender Assistant - Get Tender Analysis (Preview)",
+  "nodes": [
+    {
+      "id": "15429378-33b0-4498-9ef1-398f3dd6c13e",
+      "name": "Receive Tender Query",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "tender_name"
+            },
+            {
+              "name": "question"
+            },
+            {
+              "name": "tool_token"
+            },
+            {
+              "name": "app_origin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fdbaca9b-6f48-467d-8fe5-6ced65b2b5a2",
+      "name": "Fetch Tender Analysis from App",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.app_origin }}/api/assistant/tools/tender-analysis",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.tool_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tender_name: $json.tender_name ?? '' }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "",
+          "name": "Tender App Tools (Preview)"
+        }
+      },
+      "retryOnFail": false
+    },
+    {
+      "id": "034548fc-eb28-458d-a969-04acd4ba2e4c",
+      "name": "Find Tender and Return Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// The analysis comes from the app: aliases instead of names, and source_ids on every item\nreturn $input.all().map(item => {\n  const r = item.json;\n  const source = 'מערכת Tender Manager';\n  if (r.found !== true) {\n    return {json: {found: false, message: r.message || 'לא נמצא מידע עבור המכרז המבוקש', ...(Array.isArray(r.candidates) ? {candidates: r.candidates} : {}), source}};\n  }\n  return {json: {...r, source}};\n});"
+      }
+    }
+  ],
+  "connections": {
+    "Receive Tender Query": {
+      "main": [
+        [
+          {
+            "node": "Fetch Tender Analysis from App",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Tender Analysis from App": {
+      "main": [
+        [
+          {
+            "node": "Find Tender and Return Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}
