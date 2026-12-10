@@ -8,18 +8,28 @@ import { Button, buttonClasses } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { createClient } from "@/lib/db/client";
-import { DEPARTMENTS, fileProblem, formatFileSize, tenderHref } from "@/lib/tenders";
+import {
+  cleanTenderNumber,
+  DEPARTMENTS,
+  fileProblem,
+  formatFileSize,
+  TENDER_NUMBER_MAX,
+  tenderHref,
+  tenderNumberError,
+} from "@/lib/tenders";
 import { uploadDocument } from "@/lib/tenders-storage";
 import { startAnalysis } from "@/lib/analysis";
 import type { Department } from "@/lib/types";
 import { FileDropzone } from "./FileDropzone";
 
-type Errors = { name?: string; department?: string; files?: string };
+type Errors = { name?: string; number?: string; department?: string; files?: string };
 
 export function NewTenderForm() {
   const router = useRouter();
   const toast = useToast();
   const [name, setName] = useState("");
+  // Optional (ADR-44)
+  const [number, setNumber] = useState("");
   const [department, setDepartment] = useState<Department | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Errors>({});
@@ -51,17 +61,18 @@ export function NewTenderForm() {
     if (progress) return;
     const found: Errors = {
       name: nameError(name),
+      number: tenderNumberError(number),
       department: department ? undefined : "יש לבחור מחלקה",
       files: files.length > 0 ? undefined : "יש לבחור לפחות קובץ אחד",
     };
     setErrors(found);
     setFormError(null);
-    if (found.name || found.department || found.files) return;
+    if (found.name || found.number || found.department || found.files) return;
 
     setProgress("שומרת את המכרז…");
     const { data, error } = await createClient()
       .from("tenders")
-      .insert({ name: name.trim(), department })
+      .insert({ name: name.trim(), tender_number: cleanTenderNumber(number) ?? null, department })
       .select("id")
       .single();
     if (error || !data) {
@@ -109,6 +120,28 @@ export function NewTenderForm() {
             if (errors.name) setErrors((er) => ({ ...er, name: nameError(e.target.value) }));
           }}
           onBlur={() => name && setErrors((er) => ({ ...er, name: nameError(name) }))}
+        />
+      </Field>
+
+      <Field
+        id="tender-number"
+        label="מספר מכרז (לא חובה)"
+        error={errors.number}
+        hint="כפי שהוא מופיע במסמכי המכרז. אפשר להוסיף או לשנות גם אחר כך."
+      >
+        <Input
+          id="tender-number"
+          value={number}
+          dir="auto"
+          maxLength={TENDER_NUMBER_MAX + 10}
+          placeholder="לדוגמה: 0012/2026"
+          error={errors.number}
+          disabled={saving}
+          onChange={(e) => {
+            setNumber(e.target.value);
+            if (errors.number) setErrors((er) => ({ ...er, number: tenderNumberError(e.target.value) }));
+          }}
+          onBlur={() => setErrors((er) => ({ ...er, number: tenderNumberError(number) }))}
         />
       </Field>
 

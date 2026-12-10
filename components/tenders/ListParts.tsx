@@ -1,5 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Search } from "lucide-react";
+import { buttonClasses } from "@/components/ui/Button";
 import { FilterPills } from "@/components/ui/FilterPills";
 import { DEPARTMENTS } from "@/lib/tenders";
 import type { Department } from "@/lib/types";
@@ -59,5 +61,45 @@ export function CardField({ label, children }: { label: string; children: ReactN
       <dt className="text-muted">{label}:</dt>
       <dd>{children}</dd>
     </div>
+  );
+}
+
+// The tender number under its name in a list (ADR-44); nothing when the tender has none
+export function TenderNumber({ value }: { value: string | null | undefined }) {
+  if (!value) return null;
+  return (
+    <span className="mt-0.5 block text-small font-normal text-muted">
+      מספר מכרז: <bdi>{value}</bdi>
+    </span>
+  );
+}
+
+// Search by a part of the tender name or number. A plain GET form, so the result has its own
+// address and works without JavaScript; the department filter is kept.
+export function ListSearch({ action, query, keep }: { action: string; query: string; keep?: Record<string, string> }) {
+  return (
+    <form action={action} method="get" role="search" className="mb-4 flex max-w-[480px] items-end gap-2">
+      {Object.entries(keep ?? {}).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
+      <div className="flex flex-1 flex-col gap-1.5">
+        <label htmlFor="tender-search" className="text-[13px] leading-[18px] font-semibold text-text">
+          חיפוש לפי שם או מספר מכרז
+        </label>
+        <input
+          id="tender-search"
+          name="q"
+          type="search"
+          dir="auto"
+          defaultValue={query}
+          maxLength={60}
+          className="min-h-11 w-full rounded-control border border-input-border bg-white px-3 text-body focus-visible:outline-2 focus-visible:outline-text md:min-h-[38px]"
+        />
+      </div>
+      <button type="submit" className={buttonClasses("secondary")}>
+        <Search size={16} strokeWidth={1.75} aria-hidden />
+        חיפוש
+      </button>
+    </form>
   );
 }

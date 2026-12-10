@@ -1,6 +1,7 @@
 import type {
   InputHTMLAttributes,
   ReactNode,
+  Ref,
   SelectHTMLAttributes,
 } from "react";
 import { ChevronDown } from "lucide-react";
@@ -43,7 +44,8 @@ export function Field({ id, label, error, hint, children }: FieldProps) {
   );
 }
 
-type InputProps = InputHTMLAttributes<HTMLInputElement> & { error?: string };
+// ref is a plain prop in React 19, passed on to the <input> with the rest
+type InputProps = InputHTMLAttributes<HTMLInputElement> & { error?: string; ref?: Ref<HTMLInputElement> };
 
 export function Input({ error, className = "", id, ...props }: InputProps) {
   return (

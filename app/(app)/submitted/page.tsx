@@ -1,12 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CardField, EmptyState, LoadError, tdClass, thClass } from "@/components/tenders/ListParts";
+import {
+  CardField,
+  EmptyState,
+  ListSearch,
+  LoadError,
+  ShowAllLink,
+  TenderNumber,
+  tdClass,
+  thClass,
+} from "@/components/tenders/ListParts";
 import { StatusBadge } from "@/components/tenders/Tags";
 import { buttonClasses } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs } from "@/components/ui/Tabs";
 import { createClient } from "@/lib/db/server";
-import { DEPARTMENTS, SUBMITTED_STATUSES, formatDate, isDepartment, tenderHref } from "@/lib/tenders";
+import { DEPARTMENTS, SUBMITTED_STATUSES, formatDate, isDepartment, tenderHref, cleanSearch, searchFilter } from "@/lib/tenders";
 import type { Tender } from "@/lib/types";
 
 export const metadata: Metadata = { title: "הוגשו · ניהול מכרזים" };
@@ -16,16 +25,19 @@ export default async function SubmittedPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { dept } = await searchParams;
+  const { dept, q } = await searchParams;
   const department = isDepartment(dept) ? dept : "medical";
+  const search = cleanSearch(q);
 
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("tenders")
-    .select("id, name, department, status, decided_at, submitted_at, created_at")
+    .select("id, name, tender_number, department, status, decided_at, submitted_at, created_at")
     .in("status", SUBMITTED_STATUSES)
     .eq("department", department)
     .order("submitted_at", { ascending: false, nullsFirst: false });
+  if (search) query = query.or(searchFilter(search));
+  const { data, error } = await query;
   const tenders = (data ?? []) as Tender[];
 
   const viewLink = (t: Tender, extra = "") => (
@@ -44,9 +56,13 @@ export default async function SubmittedPage({
       <span className="font-bold">
         <span aria-hidden>★ </span>
         {t.name}
+        <TenderNumber value={t.tender_number} />
       </span>
     ) : (
-      <span className="font-medium">{t.name}</span>
+      <span className="font-medium">
+        {t.name}
+        <TenderNumber value={t.tender_number} />
+      </span>
     );
 
   return (
@@ -60,7 +76,17 @@ export default async function SubmittedPage({
 
       {error && <LoadError retryHref={`/submitted?dept=${department}`} />}
 
-      {!error && tenders.length === 0 && <EmptyState text="עדיין אין מכרזים שהוגשו במחלקה הזו." />}
+      <ListSearch action="/submitted" query={search} keep={{ dept: department }} />
+
+      {!error && tenders.length === 0 &&
+        (search ? (
+          <EmptyState
+            text="לא נמצאו מכרזים שהוגשו שמתאימים לחיפוש."
+            action={<ShowAllLink href={`/submitted?dept=${department}`} />}
+          />
+        ) : (
+          <EmptyState text="עדיין אין מכרזים שהוגשו במחלקה הזו." />
+        ))}
 
       {tenders.length > 0 && (
         <>

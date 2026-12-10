@@ -75,7 +75,7 @@ export default async function TenderPage({
   const [tenderResult, docsResult, runsResult] = await Promise.all([
     supabase
       .from("tenders")
-      .select("id, name, department, status, decided_at, submitted_at, created_at, analysis_status, analysis_started_at")
+      .select("id, name, tender_number, department, status, decided_at, submitted_at, created_at, analysis_status, analysis_started_at")
       .eq("id", id)
       .maybeSingle(),
     supabase

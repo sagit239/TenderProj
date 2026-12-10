@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { createClient } from "@/lib/db/server";
 import { sendStatusChangeEvent } from "@/lib/n8n";
 import { loadTenderSummary, summaryPartsText } from "@/lib/summary";
-import { STATUSES } from "@/lib/tenders";
+import { cleanTenderNumber, STATUSES } from "@/lib/tenders";
 import type { SummaryPart, TenderStatus } from "@/lib/types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,7 +29,7 @@ export async function changeTenderStatus(tenderId: string, next: string): Promis
 
   const { data: current, error: readError } = await supabase
     .from("tenders")
-    .select("id, name, status")
+    .select("id, name, tender_number, status")
     .eq("id", tenderId)
     .maybeSingle();
   if (readError) return { ok: false, error: "failed" };
@@ -42,7 +42,7 @@ export async function changeTenderStatus(tenderId: string, next: string): Promis
     .update({ status: newStatus })
     .eq("id", tenderId)
     .eq("status", current.status)
-    .select("id, name, status")
+    .select("id, name, tender_number, status")
     .maybeSingle();
   if (saveError) return { ok: false, error: "failed" };
   if (!saved) {
@@ -57,6 +57,7 @@ export async function changeTenderStatus(tenderId: string, next: string): Promis
       sendStatusChangeEvent({
         tender_id: saved.id,
         tender_name: saved.name,
+        tender_number: saved.tender_number ?? null,
         old_status: current.status,
         new_status: saved.status,
         changed_by: email,
@@ -67,6 +68,29 @@ export async function changeTenderStatus(tenderId: string, next: string): Promis
     console.error(`[n8n] status history: no email for the signed-in user, event not sent (tender ${tenderId})`);
   }
   return { ok: true, changed: true };
+}
+
+// Saves the tender number, or clears it (ADR-44). RLS: only signed-in users can change tenders.
+export async function updateTenderNumber(
+  tenderId: string,
+  value: string,
+): Promise<{ ok: true; tender_number: string | null } | { ok: false; error: "unauthorized" | "invalid" | "not_found" | "failed" }> {
+  if (typeof tenderId !== "string" || !UUID.test(tenderId)) return { ok: false, error: "invalid" };
+  const tenderNumber = cleanTenderNumber(value);
+  if (tenderNumber === undefined) return { ok: false, error: "invalid" };
+
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getClaims();
+  if (!auth?.claims) return { ok: false, error: "unauthorized" };
+  const { data, error } = await supabase
+    .from("tenders")
+    .update({ tender_number: tenderNumber })
+    .eq("id", tenderId)
+    .select("tender_number")
+    .maybeSingle();
+  if (error) return { ok: false, error: "failed" };
+  if (!data) return { ok: false, error: "not_found" };
+  return { ok: true, tender_number: data.tender_number };
 }
 
 export type EmailDraft = {

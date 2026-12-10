@@ -108,7 +108,7 @@ Supabase
 |---|---|---|
 | `roles` | key, label, sort_order | רשימת התפקידים. מתחילה עם 6 התפקידים (`legal`, `accounting`, `team_manager`, `agent`, `division_manager`, `service_manager`), ואפשר להוסיף תפקידים מהממשק (ADR-12) |
 | `team_members` | id, name, role, email | role: מפתח מטבלת `roles` |
-| `tenders` | id, name, department, status, decided_at?, submitted_at?, analysis_status, analysis_started_at?, analysis_error, created_at | department: `medical` / `safety`. status: `reviewing`, `preparing`, `not_bidding`, `submitted`, `won`, `lost`. analysis_status: `idle`, `running`, `done`, `failed`. ‏decided_at נשמר במעבר ל-`not_bidding`, ו-submitted_at במעבר ל-`submitted` (ונשאר גם ב-`won` / `lost`) |
+| `tenders` | id, name, tender_number?, department, status, decided_at?, submitted_at?, analysis_status, analysis_started_at?, analysis_error, created_at | department: מפתח מטבלת `departments`. status: `reviewing`, `preparing`, `not_bidding`, `submitted`, `won`, `lost`. analysis_status: `idle`, `running`, `done`, `failed`. ‏decided_at נשמר במעבר ל-`not_bidding`, ו-submitted_at במעבר ל-`submitted` (ונשאר גם ב-`won` / `lost`). tender_number: מספר המכרז כפי שהוקלד, טקסט עד 50 תווים בלי רווחים בקצוות, או ריק (ADR-44) |
 | `tender_documents` | id, tender_id, file_name, storage_path, file_type, read_warning, analyzed_at | read_warning: קובץ שלא נקרא או נקרא חלקית |
 | `requirements` | id, tender_id, text, sort_order, is_manual, source_refs, original? | פריטי סיכום הדרישות |
 | `deadlines` | id, tender_id, type, title, due_at, has_time, source_refs, is_manual, is_auto, original? | type: `submission`, `bidders_meeting`, `clarification_questions`, `closing_meeting`, `other`. ‏has_time = false: מועד בלי שעה. ‏is_auto: פגישת סגירת פינות שנוצרה אוטומטית |
@@ -173,7 +173,7 @@ Supabase
 **Supabase:** ספריית `@supabase/supabase-js` ו-`@supabase/ssr`, לניהול ההתחברות ב-Next.js.
 
 **n8n (אוטומציות חיצוניות, ADR-37):** הקריאות יוצאות רק מצד השרת, דרך `lib/n8n.ts`, ב-POST עם JSON, עם הסוד המשותף בכותרת `X-Webhook-Secret` (Header Auth ב-Webhook של n8n) ועם מגבלת זמן.
-- **Tender Status History Logger:** ‏`N8N_STATUS_WEBHOOK_URL`. גוף הבקשה: `tender_id` (UUID), ‏`tender_name`, ‏`old_status`, ‏`new_status` (הקודים באנגלית, למשל `reviewing`), ‏`changed_by` (המייל של המשתמשת המחוברת, מה-Session בשרת) ו-`changed_at` (ISO 8601 ב-UTC, בדיוק של שנייה). מגבלת זמן: 10 שניות.
+- **Tender Status History Logger:** ‏`N8N_STATUS_WEBHOOK_URL`. גוף הבקשה: `tender_id` (UUID), ‏`tender_name`, ‏`tender_number` (מחרוזת, או `null` כשאין; ADR-44), ‏`old_status`, ‏`new_status` (הקודים באנגלית, למשל `reviewing`), ‏`changed_by` (המייל של המשתמשת המחוברת, מה-Session בשרת) ו-`changed_at` (ISO 8601 ב-UTC, בדיוק של שנייה). מגבלת זמן: 10 שניות.
 - **Tender Summary Export to Google Drive (ADR-38):** ‏`N8N_EXPORT_WEBHOOK_URL`. גוף הבקשה: `tender_id` (UUID), ‏`tender_name`, ‏`requirements` (‏`[{requirement, mandatory}]`, ‏`mandatory` תמיד `null`), ‏`tasks` (‏`[{task, assigned_to, due_date, is_done}]`: כל המשימות, האחראים מופרדים ב-", ", ו-`null` כשאין אחראי או תאריך), ‏`clarification_questions` (מחרוזות: `issues.suggested_question` מכל הסעיפים, בלי ריקות ובלי כפילויות, בהשוואה שמתעלמת מרווחים ומאותיות גדולות/קטנות), ו-`timeline` (‏`[{event, date}]` מטבלת `deadlines`). תאריכים בפורמט YYYY-MM-DD לפי שעון ישראל. התשובה הצפויה: `success`, ‏`message`, ‏`document_id`, ‏`document_url`, ‏`folder_url`. ה-Workflow יוצר מסמך Google Docs חדש בכל קריאה. מגבלת זמן: 60 שניות.
 - **Tender Manager AI Assistant (ADR-39):** ‏`N8N_ASSISTANT_WEBHOOK_URL`. הפירוט בסעיף "עוזר ה-AI" שלמטה.
 - **מצבי הגדרה:** בלי כתובת ה-Webhook, האוטומציה כבויה, ולא נשלח ולא נרשם כלום. הגדרה חלקית או שגויה (כתובת בלי סוד, סוד בלי אף כתובת, כתובת לא תקינה, כתובת שאינה https, או סוד קצר מ-16 תווים) לא שולחת כלום, ורושמת שגיאת הגדרה בלוג השרת (`[n8n] ... configuration error`). תשובת שגיאה, ניתוק או חריגה ממגבלת הזמן נרשמים בלוג בלבד.
@@ -725,3 +725,17 @@ Supabase
 - ב-Production העוזר בלי AI צריך רק `ASSISTANT_ENABLED`, `ASSISTANT_PRODUCTION_APPROVED` ו-`ASSISTANT_TOKEN_SECRET`.
 - ב-Preview, כדי להמשיך לבדוק את ה-AI, צריך להוסיף `ASSISTANT_AI_ENABLED=true`.
 - הפעלת ה-AI בהמשך היא שינוי הגדרות בלבד, בלי שינוי קוד, בכפוף לתנאים שב-`docs/assistant-gemini-demo.md`.
+
+### ADR-44: מספר מכרז הוא שדה טקסט נפרד, לא חובה
+**הקשר:** במכרזים יש מספר רשמי (למשל 0012/2026), שמשמש לזיהוי מול המזמין ולחיפוש. עד עכשיו לא היה לו מקום במערכת, וגם בהיסטוריית הסטטוסים ב-n8n המכרז זוהה רק בשם וב-UUID. בבדיקה של נתוני הפיתוח אף שם של מכרז לא הכיל מספר מכרז מלא.
+**החלטה:**
+- עמודה חדשה `tenders.tender_number` מסוג `text`, ריקה כברירת מחדל. אילוץ במסד: 1 עד 50 תווים, בלי רווחים בקצוות. Migration: `20261210120000_tender_number.sql`.
+- **טקסט ולא מספר,** כדי לשמור אפסים מובילים, אותיות, מקפים ולוכסנים. הבדיקה בשרת (`cleanTenderNumber` ב-`lib/tenders.ts`): אות או ספרה בתחילת המספר, ואחריהן אותיות, ספרות, רווח, נקודה, קו תחתון, מקף ולוכסן. רווחים כפולים מצטמצמים לרווח אחד. אין ייחודיות: המספר לא מחליף את ה-UUID.
+- **עריכה:** בטופס "מכרז חדש", ובחלון קטן מכותרת המכרז (פעולת השרת `updateTenderNumber`). שדה ריק מוחק את המספר. ההרשאות הן כמו בשאר עמודות המכרז (RLS).
+- **חיפוש:** הפרמטר `?q=` ברשימות פעילים, ארכיון והוגשו. הוא מחפש חלק מהשם או מהמספר (`ilike`), אחרי ניקוי של תווים שיש להם משמעות בתחביר הסינון (`cleanSearch`).
+- **אין חילוץ אוטומטי** משמות קיימים.
+- **אוטומציה 1:** אירוע שינוי הסטטוס כולל את `tender_number` (או `null`). ה-Workflow הנוכחי ממפה רק שדות מוגדרים, ולכן הוא מתעלם מהשדה החדש וממשיך לעבוד בלי שינוי. השינוי ב-n8n, שייעשה רק באישור, מתועד ב-`docs/n8n/automation-1-tender-number.md`.
+**השלכות:**
+- מכרזים קיימים נשארים בלי מספר עד שמוסיפים אותו ידנית. כל המסכים עובדים גם בלי מספר.
+- לפני פריסה ל-Production צריך להריץ את ה-Migration על `tenders-prod`, באישור. הקוד צריך את העמודה, כי הוא קורא אותה ברשימות ובמסך המכרז.
+- רשומות ההיסטוריה הקיימות ב-n8n לא משתנות. גם אחרי עדכון ה-Workflow, ההתאמה לרשומה קיימת נשארת לפי `tender_id`, הסטטוסים ושעת השינוי.

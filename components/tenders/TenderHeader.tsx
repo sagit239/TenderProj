@@ -1,17 +1,25 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, CloudUpload, FileText, Mail, MoreHorizontal, Printer, Trash2 } from "lucide-react";
+import { ChevronDown, CloudUpload, FileText, Mail, MoreHorizontal, Pencil, Printer, Trash2 } from "lucide-react";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
 import { Dialog } from "@/components/ui/Dialog";
-import { Select } from "@/components/ui/Field";
+import { Field, Input, Select } from "@/components/ui/Field";
 import { MenuButton } from "@/components/ui/MenuButton";
 import { useToast } from "@/components/ui/Toast";
-import { changeTenderStatus } from "@/app/(app)/tenders/[id]/actions";
-import { LIST_LABELS, STATUSES, listForStatus, listHref, type TenderList } from "@/lib/tenders";
+import { changeTenderStatus, updateTenderNumber } from "@/app/(app)/tenders/[id]/actions";
+import {
+  LIST_LABELS,
+  STATUSES,
+  TENDER_NUMBER_MAX,
+  listForStatus,
+  listHref,
+  tenderNumberError,
+  type TenderList,
+} from "@/lib/tenders";
 import { deleteTender } from "@/lib/tenders-storage";
 import type { Tender, TenderStatus } from "@/lib/types";
 import { EmailDialog } from "./EmailDialog";
@@ -60,6 +68,37 @@ export function TenderHeader({
   const [pending, setPending] = useState<TenderStatus | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
+  // Tender number (ADR-44): the saved value, and the dialog's draft while it is open (null: closed)
+  const [tenderNumber, setTenderNumber] = useState(tender.tender_number);
+  const [numberDraft, setNumberDraft] = useState<string | null>(null);
+  const [numberError, setNumberError] = useState<string | undefined>();
+  const [numberSaving, setNumberSaving] = useState(false);
+  const numberInput = useRef<HTMLInputElement>(null);
+  const numberOpen = numberDraft !== null;
+  // The native dialog focuses its first button when it opens; the field is what the user came for
+  useEffect(() => {
+    if (!numberOpen) return;
+    const frame = requestAnimationFrame(() => numberInput.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [numberOpen]);
+
+  async function saveNumber() {
+    if (numberDraft === null || numberSaving) return;
+    const problem = tenderNumberError(numberDraft);
+    setNumberError(problem);
+    if (problem) return;
+    setNumberSaving(true);
+    const result = await updateTenderNumber(tender.id, numberDraft).catch(() => null);
+    setNumberSaving(false);
+    if (!result?.ok) {
+      setNumberError("מספר המכרז לא נשמר. אפשר לנסות שוב.");
+      return;
+    }
+    setTenderNumber(result.tender_number);
+    setNumberDraft(null);
+    toast(result.tender_number ? "מספר המכרז נשמר" : "מספר המכרז נמחק");
+    router.refresh();
+  }
   const [exporting, setExporting] = useState(false);
   // Blocks a second export before the first one answers (each export creates a new document)
   const exportingRef = useRef(false);
@@ -133,9 +172,44 @@ export function TenderHeader({
     <div className="mb-4">
       <Breadcrumb href={listHref(from, tender)} label={LIST_LABELS[from]} current={tender.name} />
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="min-w-0 text-h1 break-words">{tender.name}</h1>
-          <DepartmentTag department={tender.department} />
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="min-w-0 text-h1 break-words">{tender.name}</h1>
+            <DepartmentTag department={tender.department} />
+          </div>
+          {/* The number under the name, with its edit button; without a number, a button to add one */}
+          <div className="mt-1 flex items-center gap-1 text-body text-muted">
+            {tenderNumber ? (
+              <>
+                <span>
+                  מספר מכרז: <bdi className="text-charcoal">{tenderNumber}</bdi>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNumberError(undefined);
+                    setNumberDraft(tenderNumber);
+                  }}
+                  aria-label="עריכת מספר המכרז"
+                  title="עריכת מספר המכרז"
+                  className="inline-flex size-11 items-center justify-center rounded-control hover:bg-surface hover:text-text focus-visible:outline-2 focus-visible:outline-text md:size-8"
+                >
+                  <Pencil size={14} strokeWidth={1.75} aria-hidden />
+                </button>
+              </>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setNumberError(undefined);
+                  setNumberDraft("");
+                }}
+              >
+                הוספת מספר מכרז
+              </Button>
+            )}
+          </div>
         </div>
         <div className="flex flex-col gap-2 md:flex-row md:items-center">
           <div className="md:w-[180px]">
@@ -227,6 +301,51 @@ export function TenderHeader({
         }
       >
         {pending && <p className="text-body text-muted">{statusChangeText(status, pending)}</p>}
+      </Dialog>
+      <Dialog
+        open={numberDraft !== null}
+        onClose={() => !numberSaving && setNumberDraft(null)}
+        title={tenderNumber ? "עריכת מספר המכרז" : "הוספת מספר מכרז"}
+        footer={
+          <>
+            <Button variant="primary" onClick={saveNumber} disabled={numberSaving}>
+              {numberSaving ? "שומרת…" : "שמירה"}
+            </Button>
+            <Button variant="secondary" onClick={() => setNumberDraft(null)} disabled={numberSaving}>
+              ביטול
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveNumber();
+          }}
+          noValidate
+        >
+          <Field
+            id="edit-tender-number"
+            label="מספר מכרז (לא חובה)"
+            error={numberError}
+            hint="כפי שהוא מופיע במסמכי המכרז. שדה ריק מוחק את המספר."
+          >
+            <Input
+              id="edit-tender-number"
+              ref={numberInput}
+              value={numberDraft ?? ""}
+              dir="auto"
+              maxLength={TENDER_NUMBER_MAX + 10}
+              placeholder="לדוגמה: 0012/2026"
+              error={numberError}
+              disabled={numberSaving}
+              onChange={(e) => {
+                setNumberDraft(e.target.value);
+                if (numberError) setNumberError(tenderNumberError(e.target.value));
+              }}
+            />
+          </Field>
+        </form>
       </Dialog>
       <EmailDialog open={emailOpen} onClose={() => setEmailOpen(false)} tender={tender} />
       <ConfirmDeleteDialog

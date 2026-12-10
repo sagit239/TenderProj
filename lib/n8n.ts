@@ -56,6 +56,8 @@ async function postJson(url: string, secret: string, body: unknown, timeoutMs: n
 export type StatusChangeEvent = {
   tender_id: string;
   tender_name: string;
+  // Optional (ADR-44): null when the tender has no number. tender_id stays the key.
+  tender_number: string | null;
   old_status: string;
   new_status: string;
   changed_by: string;

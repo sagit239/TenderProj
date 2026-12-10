@@ -1,14 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { CardField, DepartmentPills, EmptyState, LoadError, ShowAllLink, tdClass, thClass } from "@/components/tenders/ListParts";
+import {
+  CardField,
+  DepartmentPills,
+  EmptyState,
+  ListSearch,
+  LoadError,
+  ShowAllLink,
+  TenderNumber,
+  tdClass,
+  thClass,
+} from "@/components/tenders/ListParts";
 import { DepartmentTag, OverdueBadge, StatusBadge } from "@/components/tenders/Tags";
 import { buttonClasses } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { formatDue, isOverdue } from "@/lib/analysis";
 import { createClient } from "@/lib/db/server";
 import { loadFailedReminders } from "@/lib/failed-reminders";
-import { ACTIVE_STATUSES, earliestSubmission, isDepartment, tenderHref } from "@/lib/tenders";
+import { ACTIVE_STATUSES, cleanSearch, earliestSubmission, isDepartment, searchFilter, tenderHref } from "@/lib/tenders";
 import { FailedRemindersBanner } from "@/components/reminders/FailedRemindersBanner";
 import type { Tender } from "@/lib/types";
 
@@ -35,17 +45,19 @@ export default async function ActiveTendersPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { dept } = await searchParams;
+  const { dept, q } = await searchParams;
   const department = isDepartment(dept) ? dept : null;
+  const search = cleanSearch(q);
 
   const supabase = await createClient();
   let query = supabase
     .from("tenders")
-    .select("id, name, department, status, decided_at, submitted_at, created_at, deadlines(due_at, has_time), tasks(due_at, is_done)")
+    .select("id, name, tender_number, department, status, decided_at, submitted_at, created_at, deadlines(due_at, has_time), tasks(due_at, is_done)")
     .eq("deadlines.type", "submission")
     .in("status", ACTIVE_STATUSES)
     .order("created_at", { ascending: false });
   if (department) query = query.eq("department", department);
+  if (search) query = query.or(searchFilter(search));
   const [{ data, error }, failed] = await Promise.all([query, loadFailedReminders(supabase)]);
   const tenders = (data ?? []) as TenderRow[];
   const now = new Date().getTime();
@@ -62,11 +74,17 @@ export default async function ActiveTendersPage({
       <PageHeader title="מכרזים פעילים" action={newButton} />
       <FailedRemindersBanner items={failed} />
       <DepartmentPills basePath="/tenders" active={department} />
+      <ListSearch action="/tenders" query={search} keep={department ? { dept: department } : undefined} />
 
       {error && <LoadError retryHref={department ? `/tenders?dept=${department}` : "/tenders"} />}
 
       {!error && tenders.length === 0 &&
-        (department ? (
+        (search ? (
+          <EmptyState
+            text="לא נמצאו מכרזים פעילים שמתאימים לחיפוש."
+            action={<ShowAllLink href={department ? `/tenders?dept=${department}` : "/tenders"} />}
+          />
+        ) : department ? (
           <EmptyState text="אין מכרזים פעילים במחלקה הזו." action={<ShowAllLink href="/tenders" />} />
         ) : (
           <EmptyState text="עדיין אין מכרזים פעילים." action={newButton} />
@@ -102,6 +120,7 @@ export default async function ActiveTendersPage({
                       >
                         {t.name}
                       </Link>
+                      <TenderNumber value={t.tender_number} />
                     </td>
                     <td className={tdClass}>
                       <DepartmentTag department={t.department} />
@@ -131,6 +150,7 @@ export default async function ActiveTendersPage({
                   className="block rounded-card border border-line bg-white p-4 shadow-card focus-visible:outline-2 focus-visible:outline-text"
                 >
                   <p className="text-h3">{t.name}</p>
+                  <TenderNumber value={t.tender_number} />
                   <dl className="mt-2 flex flex-col gap-1.5 text-body">
                     <CardField label="מחלקה">
                       <DepartmentTag department={t.department} />

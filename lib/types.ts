@@ -24,6 +24,8 @@ export type TenderStatus =
 export type Tender = {
   id: string;
   name: string;
+  // As it appears in the tender documents; optional (ADR-44). The id stays the internal key.
+  tender_number: string | null;
   department: Department;
   status: TenderStatus;
   decided_at: string | null;

@@ -25,6 +25,38 @@ export function isDepartment(value: unknown): value is Department {
 }
 
 // Which list a tender belongs to; the lists are filtered views of one table
+// Tender number (ADR-44): optional free text as it appears in the documents. Letters, digits,
+// spaces, dashes, slashes, dots and underscores; leading zeros are kept because it is text.
+export const TENDER_NUMBER_MAX = 50;
+const TENDER_NUMBER = /^[\p{L}\p{N}][\p{L}\p{N} ._\/-]*$/u;
+
+// The value to save: null when empty; undefined when it is not allowed
+export function cleanTenderNumber(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") return undefined;
+  const v = value.trim().replace(/\s+/g, " ");
+  if (!v) return null;
+  if (v.length > TENDER_NUMBER_MAX || !TENDER_NUMBER.test(v)) return undefined;
+  return v;
+}
+
+export function tenderNumberError(value: string): string | undefined {
+  if (cleanTenderNumber(value) !== undefined) return undefined;
+  return value.trim().length > TENDER_NUMBER_MAX
+    ? `מספר המכרז יכול להכיל עד ${TENDER_NUMBER_MAX} תווים`
+    : "מספר המכרז יכול להכיל אותיות, ספרות, רווחים, מקפים, לוכסנים ונקודות";
+}
+
+// The text a list search matches: a part of the name or of the number. Characters that have a
+// meaning in the database filter are removed, so the search is always plain text.
+export function cleanSearch(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[%_*,()\\"'.:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+// The database filter for a list search (name or number contains the text); q is cleanSearch output
+export const searchFilter = (q: string) => `name.ilike."%${q}%",tender_number.ilike."%${q}%"`;
+
 export type TenderList = "active" | "archive" | "submitted";
 
 export const ACTIVE_STATUSES: TenderStatus[] = ["reviewing", "preparing"];
