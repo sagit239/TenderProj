@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/db/admin";
-import { loadDirectory, privacyMapFor, getOperationalData, getTenderAnalysis } from "@/lib/assistant/data";
+import { loadDirectory, privacyMapFor, getOperationalData, getTenderAnalysis, activeOnly, nearestSubmission } from "@/lib/assistant/data";
 import { readSourceId, sourceKey } from "@/lib/assistant/tokens";
 import fs from "node:fs";
 let pass = 0, fail = 0;
@@ -34,13 +34,15 @@ const n8nCode = (data: any[], q: any, today: string) => {
   const forbidden = [...secrets, ...(emails ?? []).map((e: any) => e.email).filter(Boolean)];
   const leak = (obj: unknown) => { const s = JSON.stringify(obj); return forbidden.filter((f) => f && f.length >= 2 && s.includes(f)).length; };
   const all = await getOperationalData(db, dir, map, { scope: "all" });
-  ok("operational all: tender count", all.tenders.length === dir.tenders.length);
-  const { count } = await db.from("tasks").select("id", { count: "exact", head: true });
+  // General questions: active tenders only (ADR-49)
+  const active = activeOnly(dir.tenders);
+  ok("operational all: active tenders only", all.tenders.length === active.length && all.tenders.every((x) => active.some((a) => map.tenderName(a.id) === x.tender_name)), `${all.tenders.length}/${active.length}`);
+  const { count } = await db.from("tasks").select("id", { count: "exact", head: true }).in("tender_id", active.map((a) => a.id));
   ok("operational all: task count", all.tenders.reduce((n, t) => n + t.tasks.length, 0) === count, count);
   ok("operational all: no names/emails", leak(all) === 0, leak(all));
   ok("operational: no details/email keys", !/"details"|"email"|"role"/.test(JSON.stringify(all)));
-  // Dummy tender in dev: pick the tender with the most tasks
-  const big = dir.tenders.map((t) => ({ t, n: all.tenders.find((x) => x.tender_name === map.tenderName(t.id))!.tasks.length })).sort((a, b) => b.n - a.n)[0].t;
+  // Dummy tender in dev: pick the active tender with the most tasks
+  const big = active.map((t) => ({ t, n: all.tenders.find((x) => x.tender_name === map.tenderName(t.id))!.tasks.length })).sort((a, b) => b.n - a.n)[0].t;
   const part = big.name.replace(/^מכרז\s+/, "").split(/\s+/).slice(0, 2).join(" ");
   const single = await getOperationalData(db, dir, map, { scope: "single", tender_name: part });
   ok("single by partial real name resolves", single.tenders.length === 1 && single.resolved_tender_name === map.tenderName(big.id), single.resolved_tender_name);
@@ -60,7 +62,13 @@ const n8nCode = (data: any[], q: any, today: string) => {
   console.log(`INFO overdue: app rule ${appOverdue}, n8n rule ${r1.overdue_tasks.length}, open ${r1.open_tasks.length}, done ${r1.completed_tasks.length}`);
   const analysis: any = await getTenderAnalysis(db, dir, map, srcKey, { tender_name: map.tenderName(big.id) });
   const [req, dl, iss] = await Promise.all(["requirements", "deadlines", "issues"].map((t) => db.from(t).select("id", { count: "exact", head: true }).eq("tender_id", big.id)));
-  ok("analysis found", analysis.found === true);
+  ok("analysis found", analysis.found === true && analysis.has_analysis === (req.count! + dl.count! + iss.count! > 0));
+  ok("analysis: tender number only from its field", (analysis.tender_number === null) === !big.tender_number?.trim());
+  ok("analysis: passed flags", typeof analysis.submission_deadline_passed === "boolean" && analysis.deadlines.every((d: any) => typeof d.passed === "boolean"));
+  // The nearest submission deadline, picked in code from the active tenders
+  const near = await nearestSubmission(db, dir);
+  const { data: subs } = await db.from("deadlines").select("tender_id, due_at").eq("type", "submission").gte("due_at", new Date().toISOString()).in("tender_id", active.map((a) => a.id)).order("due_at").limit(1);
+  ok("nearest submission: active and not passed", subs?.length ? near.kind !== "none" && (near.kind === "found" ? near.tenderId === subs[0].tender_id : near.tenderIds.includes(subs[0].tender_id)) : near.kind === "none", near);
   ok("analysis counts", analysis.requirements.length === req.count && analysis.deadlines.length === dl.count && analysis.issues.length === iss.count,
     `${analysis.requirements.length}/${req.count} req, ${analysis.deadlines.length}/${dl.count} deadlines, ${analysis.issues.length}/${iss.count} issues, ${analysis.tasks.length} tasks`);
   ok("analysis no names/emails", leak(analysis) === 0, leak(analysis));

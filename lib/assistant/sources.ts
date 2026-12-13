@@ -23,7 +23,10 @@ export async function resolveSources(
   db: SupabaseClient,
   srcKey: string,
   ids: string[],
-): Promise<{ sources: AnswerSource[]; dropped: number }> {
+  // Only sources of these tenders: the answer and its sources are about the same tender (ADR-49)
+  onlyTenders: Set<string> | null = null,
+): Promise<{ sources: AnswerSource[]; dropped: number; otherTender: number }> {
+  let otherTender = 0;
   const pointers: SourcePointer[] = [];
   let dropped = 0;
   for (const id of ids) {
@@ -31,7 +34,7 @@ export async function resolveSources(
     if (p) pointers.push(p);
     else dropped++;
   }
-  if (!pointers.length) return { sources: [], dropped };
+  if (!pointers.length) return { sources: [], dropped, otherTender };
 
   type Row = { id: string; tender_id: string; source_refs: SourceRef[] | null };
   const rows = new Map<string, Row>();
@@ -63,6 +66,10 @@ export async function resolveSources(
       dropped++;
       continue;
     }
+    if (onlyTenders && !onlyTenders.has(row.tender_id)) {
+      otherTender++;
+      continue;
+    }
     const label = formatSourceRef(ref);
     const key = `${row.tender_id}:${label}`;
     if (seen.has(key) || sources.length >= MAX_SOURCES) continue;
@@ -72,5 +79,5 @@ export async function resolveSources(
       href: `${tenderHref(row.tender_id, listForStatus(status), PLACES[p.kind].tab)}#item-${row.id}`,
     });
   }
-  return { sources, dropped };
+  return { sources, dropped, otherTender };
 }

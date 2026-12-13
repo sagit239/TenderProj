@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/db/server";
 import { assistantAppOrigin, assistantConfig } from "@/lib/assistant/config";
-import { demoOnly, getTenderAnalysis, israelDate, loadDirectory, privacyMapFor } from "@/lib/assistant/data";
+import { demoOnly, getTenderAnalysis, israelDate, loadDirectory, nearestSubmission, privacyMapFor } from "@/lib/assistant/data";
 import { answerDirect, unknownAnswer } from "@/lib/assistant/direct";
 import { followUpOf, NO_AI_REPLY, readFollowUp, routeQuestion } from "@/lib/assistant/intent";
 import { resolveSources } from "@/lib/assistant/sources";
@@ -137,15 +137,46 @@ export async function POST(request: Request) {
     return json({ conversation: nextToken, expired, reply: NO_AI_REPLY, sources: [], mode: "direct", follow_up: null });
   }
 
+  // "The tender that is submitted first": the tender is picked here, in code, by the nearest
+  // submission deadline from today among the active tenders, and its analysis is sent (ADR-49)
+  let tenderIds = route.tenderIds;
+  let nearestNote: string | null = null;
+  if (route.nearest) {
+    let nearest;
+    try {
+      nearest = await nearestSubmission(supabase, dir, now);
+    } catch {
+      console.error("[assistant] chat: could not load deadlines");
+      return json({ error: "failed", conversation: nextToken, expired }, 500);
+    }
+    if (nearest.kind !== "found") {
+      const names = nearest.kind === "tie" ? dir.tenders.filter((t) => nearest.tenderIds.includes(t.id)).map((t) => `• ${t.name}`) : [];
+      const [y, m, d] = nearest.kind === "tie" ? nearest.date.split("-") : [];
+      const reply =
+        nearest.kind === "tie"
+          ? `לכמה מכרזים פעילים יש מועד הגשה באותו יום (${d}/${m}/${y}). על איזה מהם לענות? אפשר לכתוב את השם.\n${names.join("\n")}`
+          : "אין מכרז פעיל שמועד ההגשה שלו עוד לא עבר, ולכן אין מכרז שמוגש בקרוב.";
+      console.log(`[assistant] chat: direct nearest-${nearest.kind} in ${Date.now() - started}ms`);
+      return json({ conversation: nextToken, expired, reply, sources: [], mode: "direct", follow_up: null });
+    }
+    tenderIds = [nearest.tenderId];
+    nearestNote = nearest.date;
+  }
+
   // Questions for the AI. Names become aliases before anything leaves the app.
   const map = privacyMapFor(aliasKey(secret, sid), all, config.blockedTerms);
   const srcKey = sourceKey(secret, sid);
   const tenderRef = tenderId ? map.tenderName(tenderId) : null;
   let data: unknown[] | null = null;
-  if (route.tenderIds) {
+  if (tenderIds) {
     try {
       data = await Promise.all(
-        route.tenderIds.map((id) => getTenderAnalysis(supabase, dir, map, srcKey, { tender_name: map.tenderName(id) }, now)),
+        tenderIds.map(async (id) => ({
+          ...(await getTenderAnalysis(supabase, dir, map, srcKey, { tender_name: map.tenderName(id) }, now)),
+          ...(nearestNote
+            ? { selected_because: `זה המכרז הפעיל שמועד ההגשה שלו הוא הקרוב ביותר מהיום (${nearestNote}). המערכת בחרה אותו.` }
+            : {}),
+        })),
       );
     } catch {
       console.error("[assistant] chat: could not load the analysis");
@@ -184,16 +215,20 @@ export async function POST(request: Request) {
     );
   }
 
-  let sources: Awaited<ReturnType<typeof resolveSources>> = { sources: [], dropped: result.source_ids.length };
+  // The answer and its sources are about the same tenders: the tenders whose data was sent, or
+  // else the tenders the answer names (ADR-49)
+  const named = map.tendersInText(result.reply);
+  const onlyTenders = tenderIds ? new Set(tenderIds) : named.size ? named : null;
+  let sources: Awaited<ReturnType<typeof resolveSources>> = { sources: [], dropped: result.source_ids.length, otherTender: 0 };
   try {
-    sources = await resolveSources(supabase, srcKey, result.source_ids);
+    sources = await resolveSources(supabase, srcKey, result.source_ids, onlyTenders);
   } catch {
     console.error("[assistant] chat: could not load sources");
   }
   // Model calls: one per tool call, plus the answer
   const calls = result.toolCalls === null ? "?" : String(result.toolCalls + 1);
   console.log(
-    `[assistant] chat: ai ok in ${Date.now() - started}ms (prep ${prepared - started}ms, n8n ${n8nMs}ms, ${data ? "data given" : "tools"}, model calls ${calls}, ${sources.sources.length} sources, ${sources.dropped} dropped)`,
+    `[assistant] chat: ai ok in ${Date.now() - started}ms (prep ${prepared - started}ms, n8n ${n8nMs}ms, ${data ? "data given" : "tools"}, model calls ${calls}, ${sources.sources.length} sources, ${sources.dropped} dropped, ${sources.otherTender} of another tender)`,
   );
   return json({ conversation: nextToken, expired, reply: map.restore(result.reply), sources: sources.sources, mode: "ai" });
 }

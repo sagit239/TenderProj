@@ -200,4 +200,15 @@ for (const q of ["אילו משימות סגורות?", "מי קבע את מוע
 ok("follow-up from the browser: unknown kind is dropped", readFollowUp({ kind: "delete", tenderId: GLOVES }) === null);
 ok("follow-up from the browser: bad id becomes null", readFollowUp({ kind: "tasks", tenderId: "x'; drop" })?.tenderId === null);
 
+// ADR-49: "the tender that is submitted first" is picked in code, also from a tender's page
+for (const page of [null, tenders[0].id]) {
+  for (const q of ["מה מטריד אותך בתנאים של המכרז שמוגש הכי מוקדם?", "מה הדרישות במכרז הקרוב להגשה?", "אילו סעיפים בעייתיים יש במכרז שמועד ההגשה שלו הכי קרוב?"]) {
+    const r = routeQuestion({ question: q, tenders, members, pageTenderId: page, followUp: null, aiEnabled: true } as never);
+    ok(`nearest (page ${page ? "tender" : "none"}): ${q}`, r.kind === "ai" && (r as { nearest?: boolean }).nearest === true && r.tenderIds === null, r);
+  }
+}
+{
+  const r = routeQuestion({ question: "אילו סעיפים בעייתיים יש במכרז?", tenders, members, pageTenderId: tenders[0].id, followUp: null, aiEnabled: true } as never);
+  ok("a content question on a tender page stays on that tender", r.kind === "ai" && !(r as { nearest?: boolean }).nearest && r.tenderIds?.[0] === tenders[0].id, r);
+}
 console.log(`Intent: ${pass} passed, ${fail} failed`);

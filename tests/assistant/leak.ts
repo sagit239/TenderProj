@@ -14,7 +14,11 @@ import fs from "node:fs";
     if (!payload) continue;
     checked++;
     const s = JSON.stringify(payload);
-    const found = forbidden.filter((f) => s.includes(f));
+    // Whole words, with up to two Hebrew prefix letters: "דמו" inside "שקדמו" is not the name "דמו"
+    const word = (f: string) => /^[\p{L}\p{N}]/u.test(f) && /[\p{L}\p{N}]$/u.test(f)
+      ? new RegExp(`(?<![\\p{L}\\p{N}])[ובכלמשה]{0,2}${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(s)
+      : s.includes(f);
+    const found = forbidden.filter(word);
     if (found.length) { leaks++; console.log("LEAK in", l.kind, l.tool ?? "", "→", found.length, "terms"); }
   }
   console.log(`leak scan: ${checked} payloads checked, ${leaks} with leaks`);

@@ -14,6 +14,8 @@ import { sourceId, type SourceKind } from "@/lib/assistant/tokens";
 export const DATA_SOURCE = "מערכת Tender Manager";
 export const NOT_FOUND_MESSAGE = "לא נמצא מידע עבור המכרז המבוקש";
 export const AMBIGUOUS_MESSAGE = "נמצאו כמה מכרזים מתאימים. יש לבקש מהמשתמש לבחור מכרז אחד.";
+export const NO_ANALYSIS_MESSAGE =
+  "אין ניתוח שמור למכרז הזה. יש לומר זאת למשתמש, ולא להציג במקומו מידע של מכרז אחר.";
 
 type TenderRow = {
   id: string;
@@ -46,6 +48,39 @@ export function demoOnly(dir: Directory, filter: { prefix: string; ids: string[]
 
 export function privacyMapFor(key: string, dir: Directory, blockedTerms: string[]) {
   return new PrivacyMap(key, dir.members, dir.tenders, blockedTerms);
+}
+
+// The date has passed (Israel calendar day before today)
+const passed = (date: string | null, now: number) => (date ? date < israelDate(new Date(now).toISOString())! : false);
+
+// General questions cover the active tenders only, as on the screens; a tender named on its own
+// (scope "single") may also be in the archive (ADR-49)
+export const activeOnly = (tenders: TenderRow[]) => tenders.filter((t) => ACTIVE_STATUSES.includes(t.status));
+
+export type Nearest =
+  | { kind: "found"; tenderId: string; date: string }
+  | { kind: "none" }
+  | { kind: "tie"; tenderIds: string[]; date: string };
+
+// The active tender whose next submission deadline is the nearest from now. Picked here, in code,
+// and not by the model. Two tenders on the same day: the user is asked which one (ADR-49).
+export async function nearestSubmission(db: SupabaseClient, dir: Directory, now = Date.now()): Promise<Nearest> {
+  const active = activeOnly(dir.tenders);
+  if (!active.length) return { kind: "none" };
+  const { data, error } = await db
+    .from("deadlines")
+    .select("tender_id, due_at")
+    .in("tender_id", active.map((t) => t.id))
+    .eq("type", "submission")
+    .gte("due_at", new Date(now).toISOString())
+    .order("due_at");
+  if (error) throw new Error("Could not load deadlines");
+  const next = new Map<string, string>();
+  for (const d of data ?? []) if (!next.has(d.tender_id)) next.set(d.tender_id, israelDate(d.due_at)!);
+  if (!next.size) return { kind: "none" };
+  const date = [...next.values()].sort()[0];
+  const ids = [...next].filter(([, day]) => day === date).map(([id]) => id);
+  return ids.length === 1 ? { kind: "found", tenderId: ids[0], date } : { kind: "tie", tenderIds: ids, date };
 }
 
 // YYYY-MM-DD in Israel time, as the n8n sub-workflows compare dates
@@ -128,7 +163,7 @@ export async function getOperationalData(
   now = Date.now(),
 ) {
   const scope = String(input.scope ?? "").trim().toLowerCase();
-  let selected: TenderRow[] = dir.tenders;
+  let selected: TenderRow[] = activeOnly(dir.tenders);
   let resolved: string | null = null;
   let candidates: string[] = [];
   if (scope === "single") {
@@ -149,18 +184,21 @@ export async function getOperationalData(
     if (error) throw new Error("Could not load tasks");
     tasks.push(...((data ?? []) as TaskRow[]));
   }
-  const submission = await submissionDates(db, selected.map((t) => t.id));
+  const submission = await submissionDates(db, selected.map((t) => t.id), now);
 
   return {
     source: DATA_SOURCE,
     as_of: new Date(now).toISOString(),
     resolved_tender_name: resolved,
     ...(candidates.length ? { candidates } : {}),
+    ...(scope === "single" ? {} : { tenders_included: "מכרזים פעילים בלבד" }),
     tenders: selected.map((t) => ({
       tender_name: map.tenderName(t.id),
+      tender_number: map.tenderNumber(t.id),
       status: statusLabel(t.status),
       department: departmentLabel(t.department),
       submission_deadline: submission.get(t.id) ?? null,
+      submission_deadline_passed: passed(submission.get(t.id) ?? null, now),
       tasks: tasks
         .filter((x) => x.tender_id === t.id)
         .map((x) => ({
@@ -172,8 +210,16 @@ export async function getOperationalData(
   };
 }
 
-// The earliest submission deadline of each tender
-async function submissionDates(db: SupabaseClient, tenderIds: string[]) {
+// The submission deadline that matters now: the nearest one that has not passed, else the last
+// one. The earliest is misleading when the deadline was extended (ADR-49).
+function currentDate(isoTimes: string[], now: number): string | null {
+  const sorted = [...isoTimes].sort();
+  const next = sorted.find((iso) => new Date(iso).getTime() >= now) ?? sorted.at(-1);
+  return next ? israelDate(next) : null;
+}
+
+// The current submission deadline of each tender
+async function submissionDates(db: SupabaseClient, tenderIds: string[], now = Date.now()) {
   const result = new Map<string, string>();
   if (!tenderIds.length) return result;
   const { data, error } = await db
@@ -183,9 +229,9 @@ async function submissionDates(db: SupabaseClient, tenderIds: string[]) {
     .eq("type", "submission")
     .order("due_at");
   if (error) throw new Error("Could not load deadlines");
-  for (const d of data ?? []) {
-    if (!result.has(d.tender_id)) result.set(d.tender_id, israelDate(d.due_at)!);
-  }
+  const byTender = new Map<string, string[]>();
+  for (const d of data ?? []) byTender.set(d.tender_id, [...(byTender.get(d.tender_id) ?? []), d.due_at]);
+  for (const [id, times] of byTender) result.set(id, currentDate(times, now)!);
   return result;
 }
 
@@ -233,14 +279,19 @@ export async function getTenderAnalysis(
     source_refs: SourceRef[] | null;
   };
   const deadlineRows = (deadlines.data ?? []) as DeadlineRow[];
-  const firstOf = (type: DeadlineType) => israelDate(deadlineRows.find((d) => d.type === type)?.due_at ?? null);
+  const firstOf = (type: DeadlineType) => currentDate(deadlineRows.filter((d) => d.type === type).map((d) => d.due_at), now);
+  const hasAnalysis = (requirements.data ?? []).length + (issues.data ?? []).length + deadlineRows.length > 0;
 
   return {
     found: true,
+    has_analysis: hasAnalysis,
+    ...(hasAnalysis ? {} : { message: NO_ANALYSIS_MESSAGE }),
     tender_name: map.tenderName(t.id),
+    tender_number: map.tenderNumber(t.id),
     status: statusLabel(t.status),
     department: departmentLabel(t.department),
     submission_deadline: firstOf("submission"),
+    submission_deadline_passed: passed(firstOf("submission"), now),
     clarification_deadline: firstOf("clarification_questions"),
     source: DATA_SOURCE,
     requirements: (requirements.data ?? []).map((x: { id: string; text: string; source_refs: SourceRef[] | null }) => ({
@@ -251,6 +302,7 @@ export async function getTenderAnalysis(
       type: DEADLINE_TYPE_LABELS[x.type] ?? x.type,
       title: map.scrub(x.title),
       date: israelDate(x.due_at),
+      passed: passed(israelDate(x.due_at), now),
       time: x.has_time
         ? new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit", hour12: false }).format(
             new Date(x.due_at),

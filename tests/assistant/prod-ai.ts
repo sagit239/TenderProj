@@ -66,6 +66,27 @@ const entries = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().
   const m = await ask("מה שאלתי קודם?");
   check("conversation memory", m.status === 200 && m.mode === "ai" && /דנה|K|אחראי/.test(m.reply ?? ""), m.reply);
 
+  // ADR-49: "the tender that is submitted first" is picked in code, from the active tenders and
+  // the nearest deadline that has not passed; the agent gets that one tender only. Asked twice,
+  // from the dashboard and from a tender's page, it is the same tender.
+  const picked: string[] = [];
+  for (const extra of [{}, { tender_id: process.env.PROD_AI_PAGE_TENDER ?? null }]) {
+    conversation = null; follow_up = null;
+    const n = await ask("מה מטריד אותך בתנאים של המכרז שמוגש הכי מוקדם?", extra);
+    const hook = n.sent.find((e: any) => e.kind === "webhook");
+    const data = hook?.body?.data;
+    if (n.mode === "direct") {
+      check("nearest: no upcoming deadline → a direct reply, nothing sent", n.sent.length === 0 && /אין מכרז פעיל|על איזה/.test(n.reply ?? ""), n.reply);
+      continue;
+    }
+    const one = Array.isArray(data) && data.length === 1 ? data[0] : null;
+    check("nearest: one tender sent, chosen by the app", !!one && one.found === true && typeof one.selected_because === "string", data?.length);
+    check("nearest: its submission deadline has not passed", !!one && one.submission_deadline_passed === false, one?.submission_deadline);
+    check("nearest: the tender number comes only from its field", !!one && (one.tender_number === null || /^מספר [A-Z0-9]{3,8}$/.test(one.tender_number)), one?.tender_number);
+    if (one) picked.push(one.selected_because);
+  }
+  check("nearest: the same tender from the dashboard and from a page", picked.length < 2 || picked[0] === picked[1]);
+
   // The tool routes refuse the shared secret of automations 1 and 2
   const r = await fetch(base + "/api/assistant/tools/operational", {
     method: "POST",
