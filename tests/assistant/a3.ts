@@ -90,4 +90,11 @@ ok("empty map", empty.scrub("שלום רון") === "שלום רון" && empty.re
   const both = m.tendersInText(`ב${m.tenderName("s")} וגם ${m.tenderName("n")}`);
   ok("tenders named in an answer", both.size === 2 && both.has("s") && both.has("n") && !both.has("b"));
 }
+// ADR-49: a misspelled alias is still restored by its code; an unknown code stays as it is
+{
+  const code = (id: string) => TA(id).split(" ")[1];
+  ok("misspelled tender alias restores", map.restore(`במככרז ${code("t2")} יש`) === "במכרז אלפא יש", map.restore(`במככרז ${code("t2")} יש`));
+  ok("misspelled member alias restores", map.restore(`אחרי ${A("m2").split(" ")[1]} מטפל`) === "רון לוי מטפל", map.restore(`אחרי ${A("m2").split(" ")[1]} מטפל`));
+  ok("unknown code stays", map.restore("מכרז QQQQ") === "מכרז QQQQ");
+}
 console.log(`A3: ${pass} passed, ${fail} failed`);

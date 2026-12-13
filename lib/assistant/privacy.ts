@@ -165,7 +165,10 @@ export class PrivacyMap {
       : null;
 
     const aliases = [...this.aliasToName.keys()].sort((a, b) => b.length - a.length);
-    this.aliasPattern = aliases.length ? new RegExp(aliases.map(escapeRegex).join("|"), "g") : null;
+    // The model sometimes misspells the word before the code ("מככרז 4U9"): the code decides
+    this.aliasPattern = aliases.length
+      ? new RegExp(`(?:${aliases.map(escapeRegex).join("|")}|(?:[מכ]{2,4}רז|אחר[אי]{0,2}|מספר)\\s+[A-Z0-9]{3,8}(?![A-Za-z0-9]))`, "g")
+      : null;
 
     const terms = blockedTerms.filter((t) => t.trim().length >= 2).sort((a, b) => b.length - a.length);
     this.blocked = terms.length ? new RegExp(terms.map((t) => escapeRegex(t.trim())).join("|"), "giu") : null;
@@ -231,6 +234,13 @@ export class PrivacyMap {
 
   // Back to the real names, for display inside the app only
   restore(text: string): string {
-    return this.aliasPattern ? text.replace(this.aliasPattern, (alias) => this.aliasToName.get(alias) ?? alias) : text;
+    return this.aliasPattern ? text.replace(this.aliasPattern, (alias) => this.aliasToName.get(alias) ?? this.misspelled(alias) ?? alias) : text;
+  }
+
+  // "מככרז 4U9" → the tender whose code is 4U9; "אחרי K7Q" → the member whose code is K7Q
+  private misspelled(text: string): string | null {
+    const [word, code] = text.split(/\s+/);
+    const prefix = word === "מספר" ? "מספר" : /רז$/.test(word) ? TENDER_PREFIX : MEMBER_PREFIX;
+    return this.aliasToName.get(`${prefix} ${code}`) ?? null;
   }
 }

@@ -174,7 +174,7 @@ export async function POST(request: Request) {
         tenderIds.map(async (id) => ({
           ...(await getTenderAnalysis(supabase, dir, map, srcKey, { tender_name: map.tenderName(id) }, now)),
           ...(nearestNote
-            ? { selected_because: `זה המכרז הפעיל שמועד ההגשה שלו הוא הקרוב ביותר מהיום (${nearestNote}). המערכת בחרה אותו.` }
+            ? { selected_because: `מועד ההגשה הקרוב ביותר מהיום מבין המכרזים הפעילים: ${nearestNote.split("-").reverse().join("/")}` }
             : {}),
         })),
       );
