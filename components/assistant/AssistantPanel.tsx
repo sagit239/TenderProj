@@ -46,8 +46,8 @@ const MENU_WIDTH = 200;
 const MIN_PAGE_WIDTH = 640;
 
 const EXAMPLES_TENDER = ["מה מועד ההגשה?", "אילו סעיפים בעייתיים יש במכרז?", "אילו משימות פתוחות נשארו?"];
-// Without the AI path only operational questions are answered, so the examples are only those
-const EXAMPLES_TENDER_NO_AI = ["מה מועד ההגשה?", "אילו משימות פתוחות נשארו?", "מה הסטטוס של המכרז?"];
+// Without the AI path the answers come from the stored data: work status and the saved analysis
+const EXAMPLES_TENDER_NO_AI = ["מה תנאי הסף?", "מתי צריך להגיש שאלות הבהרה?", "אילו משימות פתוחות נשארו?"];
 const EXAMPLES_ALL = ["אילו משימות באיחור?", "אילו מועדים יש בשבוע הקרוב?", "מה הסטטוס של כל המכרזים?"];
 
 // The reply is shown as plain text: bold marks are dropped and list marks become bullets

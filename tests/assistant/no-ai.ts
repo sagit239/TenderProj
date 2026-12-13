@@ -44,8 +44,28 @@ const base = process.argv[2] ?? "http://localhost:3000";
   check("operational: deadlines", a3.status === 200 && a3.mode === "direct" && a3.reply !== NO_AI_REPLY, `${a3.status}`);
   const a4 = await ask("מה הסטטוס של כל המכרזים?");
   check("operational: statuses", a4.status === 200 && a4.mode === "direct" && a4.reply !== NO_AI_REPLY, `${a4.status}`);
+  // ADR-45: the stored analysis is answered from the database, without AI
   const a5 = await ask("אילו סעיפים בעייתיים יש במכרזים?");
-  check("content question: fixed reply, no AI", a5.status === 200 && a5.reply === NO_AI_REPLY && a5.mode === "direct", `${a5.status} ${a5.ms}ms`);
+  check("content across tenders: from the database", a5.status === 200 && a5.mode === "direct" && a5.reply !== NO_AI_REPLY && /סעיפים בעייתיים/.test(a5.reply), `${a5.status} ${a5.ms}ms`);
+  let c1 = await ask("מה תנאי הסף של מכרז הכפפות?");
+  if (/לאיזה מהם/.test(c1.reply ?? "")) {
+    // Several glove tenders: answer the question with one of the listed names, as a user would
+    const choice = (c1.reply as string).split("\n").find((l) => l.startsWith("• "))!.slice(2).replace(/ \(מס' .*\)$/, "");
+    check("ambiguous name → asks which tender", true, choice);
+    c1 = await ask(choice);
+  }
+  check("threshold of one tender: from the database", c1.status === 200 && c1.mode === "direct" && c1.reply !== NO_AI_REPLY && /תנאי סף/.test(c1.reply), c1.reply?.split("\n")[0]);
+  const c2 = await ask("ומה עם הערבויות?");
+  check("follow-up keeps the tender", c2.status === 200 && /ערבויות|ערבות/.test(c2.reply) && /כפפות/.test(c2.reply), c2.reply?.split("\n")[0]);
+  const c3 = await ask("מתי צריך להגיש שאלות הבהרה?");
+  check("clarification date of the conversation's tender", c3.status === 200 && /שאלות הבהרה/.test(c3.reply) && c3.reply !== NO_AI_REPLY, c3.reply?.split("\n")[0]);
+  const c4 = await ask("אילו שאלות הבהרה כדאי לשלוח?");
+  check("suggested clarification questions", c4.status === 200 && c4.reply !== NO_AI_REPLY && Array.isArray(c4.sources), c4.reply?.split("\n")[0]);
+  const c5 = await ask("מה הדרישות?");
+  check("requirements with source links", c5.status === 200 && c5.reply !== NO_AI_REPLY && c5.sources?.some((s: { href: string }) => /tab=summary/.test(s.href)), c5.reply?.split("\n")[0]);
+  follow_up = null;
+  const c6 = await ask("מה תנאי הסף של מכרז 99999999?");
+  check("unknown tender number: says so", c6.status === 200 && /לא נמצא מכרז עם המספר/.test(c6.reply), c6.reply);
   const a6 = await ask("ספר לי בדיחה");
   check("unknown question: fixed reply", a6.status === 200 && a6.reply === NO_AI_REPLY, `${a6.status}`);
   const a7 = await ask("סמן את המשימה כבוצעה");

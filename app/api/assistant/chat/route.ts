@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/db/server";
 import { assistantConfig } from "@/lib/assistant/config";
 import { demoOnly, getTenderAnalysis, israelDate, loadDirectory, privacyMapFor } from "@/lib/assistant/data";
-import { answerDirect } from "@/lib/assistant/direct";
+import { answerDirect, unknownAnswer } from "@/lib/assistant/direct";
 import { followUpOf, NO_AI_REPLY, readFollowUp, routeQuestion } from "@/lib/assistant/intent";
 import { resolveSources } from "@/lib/assistant/sources";
 import {
@@ -18,7 +18,8 @@ import {
 import { requestAssistantReply, resetAssistantMemory } from "@/lib/n8n";
 
 // A question to the assistant (PRD F16, ADR-39, ADR-42, ADR-43). Operational questions are answered
-// here from the database, with no model. The rest go to n8n and the AI, which gets up to 60 seconds,
+// here from the database, with no model; with the AI path off, so are questions about the stored
+// analysis (ADR-45). The rest go to n8n and the AI, which gets up to 60 seconds,
 // but only when the AI path is switched on; otherwise they get a fixed reply and nothing leaves the app.
 export const maxDuration = 90;
 
@@ -105,16 +106,20 @@ export async function POST(request: Request) {
     members: all.members,
     pageTenderId: tenderId,
     followUp: readFollowUp(body?.follow_up),
+    aiEnabled: Boolean(ai),
   });
 
   // Operational questions and clarifications: answered here, without n8n or the model
   if (route.kind !== "ai") {
     try {
+      const data = { tenders: dir.tenders, members: all.members };
       const answer =
         route.kind === "clarify"
           ? { reply: route.reply, sources: [] }
-          : await answerDirect(supabase, { tenders: dir.tenders, members: all.members }, route.intent, now);
-      const kind = route.kind === "clarify" ? "clarify" : route.intent.kind;
+          : route.kind === "unknown"
+            ? unknownAnswer(data, route.tenderId)
+            : await answerDirect(supabase, data, route.intent, now);
+      const kind = route.kind === "direct" ? route.intent.kind : route.kind;
       console.log(`[assistant] chat: direct ${kind} in ${Date.now() - started}ms`);
       return json({
         conversation: nextToken,
@@ -122,7 +127,8 @@ export async function POST(request: Request) {
         reply: answer.reply,
         sources: answer.sources,
         mode: "direct",
-        follow_up: route.kind === "direct" ? followUpOf(route.intent) : null,
+        // A clarification keeps what was asked, so the answer to it continues the question
+        follow_up: route.kind === "direct" ? followUpOf(route.intent) : route.kind === "clarify" ? (route.followUp ?? null) : null,
       });
     } catch {
       console.error("[assistant] chat: direct answer failed");

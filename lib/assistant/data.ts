@@ -15,14 +15,21 @@ export const DATA_SOURCE = "מערכת Tender Manager";
 export const NOT_FOUND_MESSAGE = "לא נמצא מידע עבור המכרז המבוקש";
 export const AMBIGUOUS_MESSAGE = "נמצאו כמה מכרזים מתאימים. יש לבקש מהמשתמש לבחור מכרז אחד.";
 
-type TenderRow = { id: string; name: string; status: TenderStatus; department: Department; created_at: string };
+type TenderRow = {
+  id: string;
+  name: string;
+  status: TenderStatus;
+  department: Department;
+  created_at: string;
+  tender_number: string | null;
+};
 type Directory = { members: { id: string; name: string }[]; tenders: TenderRow[] };
 
 // The names that the privacy layer must know about
 export async function loadDirectory(db: SupabaseClient): Promise<Directory> {
   const [members, tenders] = await Promise.all([
     db.from("team_members").select("id, name"),
-    db.from("tenders").select("id, name, status, department, created_at").order("created_at"),
+    db.from("tenders").select("id, name, status, department, created_at, tender_number").order("created_at"),
   ]);
   if (members.error || tenders.error) throw new Error("Could not load the assistant directory");
   return { members: members.data ?? [], tenders: (tenders.data ?? []) as TenderRow[] };
