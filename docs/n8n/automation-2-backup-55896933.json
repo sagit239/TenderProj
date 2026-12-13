@@ -1,0 +1,210 @@
+{
+  "_backup": "Tender Summary Export to Google Drive (rSA2g4vj6Nxb08Jd), live version 55896933-6365-41ab-9dc8-ff1cc10ef51a, taken 2026-12-13 before removing the internal tender id from the document title and heading. No secrets: credentials are referenced by id and name only.",
+  "name": "Tender Summary Export to Google Drive",
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "H6aoeHdPDxqpJ8rx",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": true,
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "create-tender-folder",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [0, -496],
+      "id": "b5d15dd5-80b9-48da-82f2-926a750e5961",
+      "name": "Webhook",
+      "webhookId": "ff057ef9-df89-4976-babc-3a62d94ae84d",
+      "credentials": { "httpHeaderAuth": { "id": "0fy3yIlwDQPqH0CB", "name": "Header Auth account" } }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "bf8892f9-c91a-4a5e-9969-7cd8326fe184", "name": "folder_name", "value": "={{ $json.body.tender_id + ' - ' + $json.body.tender_name }}", "type": "string" },
+            { "id": "876bd100-ef1f-4a63-a5ec-7afd2f11bc6c", "name": "requirements", "value": "={{ $json.body.requirements }}", "type": "array" },
+            { "id": "cf965f6e-ea5c-4f2c-8a25-f86fb3b02ec7", "name": "tasks", "value": "={{ $json.body.tasks }}", "type": "array" },
+            { "id": "54d395d8-37df-4944-926b-4b4f7b9f7948", "name": "clarification_questions", "value": "={{ $json.body.clarification_questions }}", "type": "array" },
+            { "id": "eb3db82d-4640-4f6b-8906-943ba24f3a49", "name": "timeline", "value": "={{ $json.body.timeline }}", "type": "array" },
+            { "id": "4b3e302d-f023-4a07-8ada-e7de946469ed", "name": "tender_id", "value": "={{ $json.body.tender_id }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [672, -496],
+      "id": "56388b41-62b6-4c1f-9e3d-365dafb8a295",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{ $('Edit Fields').first().json.folder_name }}",
+        "driveId": { "__rl": true, "mode": "list", "value": "My Drive" },
+        "folderId": { "__rl": true, "value": "106XS2LtFWopdoHMt7YkOr9ES6B7U-HyZ", "mode": "list", "cachedResultName": "Tender Manager - TEST", "cachedResultUrl": "https://drive.google.com/drive/folders/106XS2LtFWopdoHMt7YkOr9ES6B7U-HyZ" },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [1344, -416],
+      "id": "7974fe34-2266-4a15-a307-c6c8679dc0eb",
+      "name": "Create Main Tender Folder",
+      "credentials": { "googleDriveOAuth2Api": { "id": "r18vptFtjSM50JBE", "name": "Google Drive account" } }
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "queryString": "={{ $json.tender_id + ' - ' }}",
+        "limit": 1,
+        "filter": {
+          "driveId": { "mode": "list", "value": "My Drive" },
+          "folderId": { "__rl": true, "value": "106XS2LtFWopdoHMt7YkOr9ES6B7U-HyZ", "mode": "list", "cachedResultName": "Tender Manager - TEST", "cachedResultUrl": "https://drive.google.com/drive/folders/106XS2LtFWopdoHMt7YkOr9ES6B7U-HyZ" },
+          "whatToSearch": "folders"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [896, -496],
+      "id": "bb87bf10-a0d6-4b99-8f14-b329cc63b686",
+      "name": "Search Existing Tender Folder",
+      "alwaysOutputData": true,
+      "credentials": { "googleDriveOAuth2Api": { "id": "r18vptFtjSM50JBE", "name": "Google Drive account" } }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 4 },
+          "conditions": [
+            { "id": "789880b6-4583-4a1c-821d-49e899eacb94", "leftValue": "={{ $json.id }}", "rightValue": "", "operator": { "type": "string", "operation": "exists", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1120, -496],
+      "id": "94f82bfd-3002-43ea-a2da-60c68203e6f7",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "1c3fc3a8-7a36-47b6-83fc-ff8acbfbdf76", "name": "folder_id", "value": "={{ $json.id }}", "type": "string" },
+            { "id": "933f70fa-29f8-4c13-bf32-285fbcbb692a", "name": "folder_name", "value": "={{ $('Edit Fields').first().json.folder_name }}", "type": "string" },
+            { "id": "348e9af2-e306-4859-a915-7fc61fe21caf", "name": "requirements", "value": "={{ $('Edit Fields').first().json.requirements }}", "type": "array" },
+            { "id": "fa8ec9b9-8d03-49a3-b69e-0d710b92f398", "name": "tasks", "value": "={{ $('Edit Fields').first().json.tasks }}", "type": "array" },
+            { "id": "752a79e0-5c81-42e5-ad2d-01987ee87db3", "name": "clarification_questions", "value": "={{ $('Edit Fields').first().json.clarification_questions }}", "type": "array" },
+            { "id": "4389c51d-08e6-4648-969f-b2f86ba26135", "name": "timeline", "value": "={{ $('Edit Fields').first().json.timeline }}", "type": "array" }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [1568, -496],
+      "id": "64e632c5-6048-4ec4-8058-5730a9acc4db",
+      "name": "Prepare Export Data"
+    },
+    {
+      "parameters": {
+        "folderId": "={{ $json.folder_id }}",
+        "title": "= {{ 'סיכום ניתוח מכרז - ' + $json.folder_name + ' - ' + $now.setZone('Asia/Jerusalem').toFormat('dd.MM.yyyy HH-mm-ss') }}"
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [1792, -496],
+      "id": "0fa38254-fa49-4440-b1b3-9df26b48e6d4",
+      "name": "Create Tender Summary",
+      "credentials": { "googleDocsOAuth2Api": { "id": "w2PxxubMzgxIDsSB", "name": "Google Docs account" } }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "={{ $json.id }}",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "=\n{{\n'סיכום ניתוח מכרז\\n' +\n$('Prepare Export Data').first().json.folder_name +\n\n'\\n\\nדרישות ותנאי סף\\n' +\n($('Prepare Export Data').first().json.requirements.map(r =>\n'• ' + r.requirement + ' | חובה: ' +\n(r.mandatory === true ? 'כן' : r.mandatory === false ? 'לא' : 'לא צוין')\n).join('\\n') || 'לא הוגדרו דרישות') +\n\n'\\n\\nמשימות ואחריות\\n' +\n($('Prepare Export Data').first().json.tasks.map(t =>\n'• ' + t.task +\n' | אחראי: ' + (t.assigned_to || 'לא הוגדר') +\n' | יעד: ' + (t.due_date || 'לא הוגדר') +\n' | סטטוס: ' + (t.is_done === true ? 'הושלמה' : t.is_done === false ? 'פתוחה' : 'לא צוין')\n).join('\\n') || 'לא הוגדרו משימות') +\n\n'\\n\\nשאלות הבהרה\\n' +\n($('Prepare Export Data').first().json.clarification_questions.map(q =>\n'• ' + q\n).join('\\n') || 'אין שאלות הבהרה') +\n\n'\\n\\nלוחות זמנים\\n' +\n($('Prepare Export Data').first().json.timeline.map(t =>\n'• ' + t.event + ' | ' + (t.date || 'לא הוגדר')\n).join('\\n') || 'לא הוגדרו מועדים')\n}}\n"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [2016, -496],
+      "id": "a734699f-7972-434f-84c4-366e16e04248",
+      "name": "Update Tender Summary",
+      "credentials": { "googleDocsOAuth2Api": { "id": "w2PxxubMzgxIDsSB", "name": "Google Docs account" } }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  success: true,\n  message: \"סיכום המכרז נשמר בהצלחה\",\n  document_id: $json.documentId,\n  document_url: \"https://docs.google.com/document/d/\" + $json.documentId + \"/edit\",\n  folder_url: \"https://drive.google.com/drive/folders/\" + $('Prepare Export Data').first().json.folder_id\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [2240, -496],
+      "id": "27172b23-232d-4adb-b3a5-c82f088550f9",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 4 },
+          "conditions": [
+            { "id": "7a6f0b24-8235-4907-abb6-5e412c704f6d", "leftValue": "={{ (String($json.body?.tender_id ?? '').trim() !== '' && String($json.body?.tender_name ?? '').trim() !== '' && ['requirements', 'tasks', 'clarification_questions', 'timeline'].every(field => Array.isArray($json.body?.[field]))).toString().trim() }}", "rightValue": "true", "operator": { "type": "string", "operation": "equals" } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [224, -496],
+      "id": "83d26808-68ea-4fde-8744-38fa0542d097",
+      "name": "Validate Tender Data"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "\n{\n  \"success\": false,\n  \"message\": \"נתוני המכרז חסרים או אינם תקינים\"\n}\n",
+        "options": { "responseCode": 400 }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [448, -416],
+      "id": "7a5f36cd-f75c-4f2b-8944-2e409d8e60bc",
+      "name": "Respond Invalid Data"
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validate Tender Data", "type": "main", "index": 0 }]] },
+    "Edit Fields": { "main": [[{ "node": "Search Existing Tender Folder", "type": "main", "index": 0 }]] },
+    "Create Main Tender Folder": { "main": [[{ "node": "Prepare Export Data", "type": "main", "index": 0 }]] },
+    "Search Existing Tender Folder": { "main": [[{ "node": "If", "type": "main", "index": 0 }]] },
+    "If": { "main": [[{ "node": "Prepare Export Data", "type": "main", "index": 0 }], [{ "node": "Create Main Tender Folder", "type": "main", "index": 0 }]] },
+    "Prepare Export Data": { "main": [[{ "node": "Create Tender Summary", "type": "main", "index": 0 }]] },
+    "Create Tender Summary": { "main": [[{ "node": "Update Tender Summary", "type": "main", "index": 0 }]] },
+    "Update Tender Summary": { "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]] },
+    "Validate Tender Data": { "main": [[{ "node": "Edit Fields", "type": "main", "index": 0 }], [{ "node": "Respond Invalid Data", "type": "main", "index": 0 }]] },
+    "Respond Invalid Data": { "main": [[]] }
+  }
+}
