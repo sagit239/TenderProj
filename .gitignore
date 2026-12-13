@@ -86,3 +86,6 @@ samples/
 
 # Assistant test runs: random local test secrets and mock logs (local only)
 tests/assistant/.local/
+
+.vercel
+.env*
