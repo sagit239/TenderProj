@@ -98,7 +98,8 @@ function inPeriod(iso: string | null, period: Period, now: number) {
   const date = israelDate(iso);
   if (!date) return false;
   const today = israelDate(new Date(now).toISOString())!;
-  const last = israelDate(new Date(now + period.days * 86_400_000).toISOString())!;
+  // "החודש": up to the last day of this month (dates are YYYY-MM-DD, so "-31" is after every day)
+  const last = period.month ? `${today.slice(0, 7)}-31` : israelDate(new Date(now + period.days * 86_400_000).toISOString())!;
   return date >= today && date <= last;
 }
 
@@ -180,6 +181,8 @@ async function tasksAnswer(db: SupabaseClient, data: DirectData, intent: Extract
 
   if (!rows.length) return { reply: `${missed}לא נמצאו משימות ${describe(false)}.`, sources: single ? [tenderLink(single, "tasks", `${single.name} · משימות`)] : [] };
 
+  if (intent.byAssignee) return { reply: missed + byAssigneeReply(rows, names, describe(false), single, byId), sources: single ? [tenderLink(single, "tasks", `${single.name} · משימות`)] : linkedOf(rows, byId) };
+
   const head = missed + (rows.length === 1 ? `נמצאה משימה אחת ${describe(true)}:` : `נמצאו ${rows.length} משימות ${describe(false)}:`);
   const items = rows.map((t) => {
     const who = t.task_assignees.map((a) => names.get(a.team_member_id)).filter(Boolean);
@@ -192,11 +195,37 @@ async function tasksAnswer(db: SupabaseClient, data: DirectData, intent: Extract
       intent.state === "all" ? ` · ${state}` : "",
     ].join("");
   });
-  const linked = [...new Set(rows.map((t) => t.tender_id))].slice(0, MAX_LINKS).map((id) => {
+  return { reply: `${head}\n${lines(items)}`, sources: linkedOf(rows, byId) };
+}
+
+function linkedOf(rows: TaskRow[], byId: Map<string, Tender>) {
+  return [...new Set(rows.map((t) => t.tender_id))].slice(0, MAX_LINKS).map((id) => {
     const t = byId.get(id)!;
     return tenderLink(t, "tasks", `${t.name} · משימות`);
   });
-  return { reply: `${head}\n${lines(items)}`, sources: linked };
+}
+
+// "מי מטפל במשימות הפתוחות?": each assignee with the number of tasks and their titles, and the
+// tasks with no one assigned last. A task with two assignees is counted for each of them.
+function byAssigneeReply(rows: TaskRow[], names: Map<string, string>, description: string, single: Tender | null, byId: Map<string, Tender>) {
+  const groups = new Map<string, TaskRow[]>();
+  const none: TaskRow[] = [];
+  for (const t of rows) {
+    const ids = t.task_assignees.map((a) => a.team_member_id).filter((id) => names.has(id));
+    if (!ids.length) none.push(t);
+    for (const id of ids) groups.set(id, [...(groups.get(id) ?? []), t]);
+  }
+  const title = (t: TaskRow) => (single ? t.title : `${t.title} (${byId.get(t.tender_id)!.name})`);
+  const line = (who: string, list: TaskRow[]) => {
+    const shown = list.slice(0, 3).map(title).join("; ");
+    const more = list.length > 3 ? ` ועוד ${list.length - 3}` : "";
+    return `• ${who} — ${list.length === 1 ? "משימה אחת" : `${list.length} משימות`}: ${shown}${more}`;
+  };
+  const items = [...groups.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(([id, list]) => line(names.get(id)!, list));
+  if (none.length) items.push(line("ללא אחראי", none));
+  return `חלוקה לפי אחראים של ${rows.length} משימות ${description}:\n${items.join("\n")}`;
 }
 
 async function statusAnswer(db: SupabaseClient, data: DirectData, tenderId: string | null) {

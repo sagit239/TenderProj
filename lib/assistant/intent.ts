@@ -12,7 +12,8 @@ import type { DeadlineType, IssueCategory, TenderStatus } from "@/lib/types";
 
 export type TaskState = "overdue" | "open" | "done" | "all";
 // A period that starts today; days = 0 is today only
-export type Period = { days: number; label: string };
+// month: until the end of the current calendar month ("החודש"), and days is not used
+export type Period = { days: number; label: string; month?: boolean };
 
 // What the stored analysis can answer: one issue category, the requirements summary, all the
 // issues, or the suggested clarification questions
@@ -35,6 +36,8 @@ export type DirectIntent =
       words?: string[];
       // only the tasks with no one assigned
       unassigned?: boolean;
+      // "מי מטפל במשימות?": the tasks grouped by who is assigned, with a count for each
+      byAssignee?: boolean;
     }
   | { kind: "status"; tenderId: string | null }
   | { kind: "submission"; tenderId: string }
@@ -205,6 +208,12 @@ const TODO = /מה\s+(?:עוד\s+)?(?:צריך|נשאר|נותר)\s+(?:עוד\s+
 const UNASSIGNED = /לא\s+(?:שויכ|משויכ|הוקצ|מוקצ)|(?:בלי|ללא|אין\s+להן|אין\s+לה)\s+אחראי|לא\s+מטופל|אף\s+אחד\s+לא/;
 const WHO = /מי\s+(?:מטפל|מטפלת|אחראי|אחראית|עושה|מכין|מכינה|אמור|אמורה|צריך|צריכה|מבצע|מבצעת)/;
 const ASSIGNED = /משויכ|באחריות|מוטל/;
+// "חלוקת המשימות", "כמה משימות לכל אחד": tasks grouped by assignee
+const BY_PERSON = /חלוקת\s+ה?משימות|מתחלקות|לכל\s+(?:אחד|אחת|איש\s+צוות|אחראי)|לפי\s+(?:ה?אחראי|ה?אחראים|איש\s+צוות|אנשי\s+ה?צוות)|מי\s+(?:אחראי|אחראית|מטפל|מטפלת|עושה)\s+(?:על\s+|ב)?מה(?:\s|$|[?.!,])/;
+// Words of a "who handles ...?" question that ask about tasks in general, not about one subject
+const TASK_GENERIC = /^(?:[בלמשהו]{0,2})(?:משימ|מטפל|אחראי|עוש|מכינ|אמור|מבצע|פתוח|איחור|באיחור|הושלמ|סגור|נשאר|כולן|כולם|כל|השונות|השוטפות|שנותר|מה|מכרז|חלוק|מתחלק|לפי|אחד|אחת)/;
+// A question about tenders in general ("איזה מכרזים צריך להגיש החודש?"): not about the tender of the screen
+const ACROSS = /(?:איזה|אילו|איזו|באיזה|באילו|לאיזה|לאילו)\s+מכרז|ה?מכרז\s+הכי/;
 const SUBMISSION = /מועדי?\s+ה?הגשה|(?:הכי\s+)?דחוף|ה?קרוב\s+ביותר|ה?הבא\s+להגשה|תאריך\s+ה?הגשה|מתי\s+(?:ה?הגשה|מגישים|להגיש|צריך\s+להגיש|אפשר\s+להגיש)|עד\s+מתי\s+(?:אפשר\s+|צריך\s+)?להגיש|דד\s?ליין\s+ה?הגשה|(?:^|\s)ה?הגשות(?:\s|$)|(?:^|\s)(?:מגישים|נגיש|להגיש)\s+(?:ה?שבוע|ה?חודש|מחר|היום|בשבוע|בחודש)/;
 const DEADLINES = /מועדים|לוח\s+ה?זמנים|דד\s?ליינ|תאריכים|מה\s+קורה|אירועים/;
 const STATUS = /סטטוס|באיזה\s+שלב|מה\s+ה?מצב\s+(?:של\s+)?ה?מכרז|מצב\s+ה?מכרזים/;
@@ -265,7 +274,8 @@ function readState(q: string): TaskState | null {
 function readPeriod(q: string): Period | null {
   if (/שבועיים/.test(q)) return { days: 14, label: "בשבועיים הקרובים" };
   if (/(?:ה|ב)?שבוע|7\s+ה?ימים/.test(q)) return { days: 7, label: "בשבוע הקרוב" };
-  if (/(?:ה|ב)?חודש/.test(q)) return { days: 30, label: "בחודש הקרוב" };
+  if (/חודש\s+ה?(?:קרוב|הבא)|30\s+ה?ימים/.test(q)) return { days: 30, label: "בחודש הקרוב" };
+  if (/(?:ה|ב)?חודש/.test(q)) return { days: 31, label: "החודש", month: true };
   if (/מחר/.test(q)) return { days: 1, label: "עד מחר" };
   if (/(?:^|\s)ה?יום(?:\s|$)/.test(q)) return { days: 0, label: "היום" };
   return null;
@@ -385,14 +395,16 @@ export function routeQuestion(input: RouteInput): Route {
   } else if (byNumber.tokens.some((t) => digitCount(t) >= 5)) {
     const number = byNumber.tokens.find((t) => digitCount(t) >= 5)!;
     return { kind: "clarify", reply: `לא נמצא מכרז עם המספר ${number}. אפשר לבדוק את המספר או לכתוב את שם המכרז.`, followUp: askedOf(q, ai) };
-  } else if (named && !THIS_TENDER.test(q) && !STOP.has(named[1].split(" ")[0])) {
+  } else if (named && !THIS_TENDER.test(q) && !ACROSS.test(q) && !STOP.has(named[1].split(" ")[0])) {
     return { kind: "clarify", reply: `לא נמצא מכרז בשם ${quote(named[1])}. אפשר לבדוק את השם ולשאול שוב.`, followUp: askedOf(q, ai) };
   }
-  if (!tenderId && !allAsked) {
+  // A question about tenders in general wins over the tender of the screen or the conversation
+  const across = !tenderNamed && !THIS_TENDER.test(q) && (allAsked || MANY.test(q) || ACROSS.test(q));
+  if (!tenderId && !across) {
     if (THIS_TENDER.test(q) || !follow) tenderId = input.pageTenderId && tenderIds.has(input.pageTenderId) ? input.pageTenderId : null;
     else if (follow.tenderId && tenderIds.has(follow.tenderId)) tenderId = follow.tenderId;
   }
-  if (input.pageTenderId && !tenderIds.has(input.pageTenderId) && !tenderNamed && !allAsked && !follow) {
+  if (input.pageTenderId && !tenderIds.has(input.pageTenderId) && !tenderNamed && !across && !follow) {
     // Asked from the page of a tender the assistant may not read (for example a real tender
     // while only demo tenders are allowed)
     return { kind: "clarify", reply: "לא נמצא מידע עבור המכרז הזה." };
@@ -428,7 +440,7 @@ export function routeQuestion(input: RouteInput): Route {
   const topic = ai ? null : topicOf(q);
   const dtype = deadlineTypeOf(q);
   // A content question or a kind of date with no tender in it: the tender of the conversation
-  if (!tenderId && !allAsked && (topic || dtype) && previous?.tenderId && tenderIds.has(previous.tenderId) && !MANY.test(q)) {
+  if (!tenderId && !across && (topic || dtype) && previous?.tenderId && tenderIds.has(previous.tenderId)) {
     tenderId = previous.tenderId;
   }
 
@@ -454,22 +466,25 @@ export function routeQuestion(input: RouteInput): Route {
     }
     return { kind: "direct", intent: { kind: "submission", tenderId } };
   }
-  const who = WHO.test(q) && !memberId;
+  const who = (WHO.test(q) || BY_PERSON.test(q)) && !memberId;
   // "משימות דחופות": open tasks due within a week
   const urgent = /דחופ|בהקדם/.test(q) && !period ? { days: 7, label: "בשבוע הקרוב" } : null;
   if (TASK.test(q) || TODO.test(q) || ASSIGNED.test(q) || who || unassigned || (follow?.kind === "tasks" && (state || memberId || tenderNamed || period))) {
-    const taskWords = who ? keywordsOf(q).filter((w) => !/^(?:מטפל|מטפלת|אחראי|אחראית|עושה|מכין|מכינה|אמור|אמורה|מבצע|מבצעת|המשימה|משימה|המשימות|משימות)$/.test(w)) : [];
+    const taskWords = who && !BY_PERSON.test(q) ? keywordsOf(q).filter((w) => !TASK_GENERIC.test(w) && !readState(w) && !readPeriod(w)) : [];
+    // "מי מטפל במשימות הפתוחות?": no subject was asked, so who handles what, open tasks by default
+    const byAssignee = who && !taskWords.length && !unassigned;
     return {
       kind: "direct",
       intent: {
         kind: "tasks",
         tenderId,
         memberId,
-        state: state ?? (TODO.test(q) || period || urgent ? "open" : follow?.kind === "tasks" ? (follow.state ?? "all") : "all"),
+        state: state ?? (TODO.test(q) || period || urgent || byAssignee ? "open" : follow?.kind === "tasks" ? (follow.state ?? "all") : "all"),
         period: period ?? urgent,
         allStatuses,
         ...(taskWords.length ? { words: taskWords } : {}),
         ...(unassigned ? { unassigned: true } : {}),
+        ...(byAssignee ? { byAssignee: true } : {}),
       },
     };
   }

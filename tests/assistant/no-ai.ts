@@ -66,6 +66,12 @@ const base = process.argv[2] ?? "http://localhost:3000";
   follow_up = null;
   const c6 = await ask("מה תנאי הסף של מכרז 99999999?");
   check("unknown tender number: says so", c6.status === 200 && /לא נמצא מכרז עם המספר/.test(c6.reply), c6.reply);
+  // Production acceptance (13.12), asked from the page of the demo gloves tender
+  const GLOVES = "32d5ec05-94a0-4fea-b259-52541feb528a";
+  const p1 = await ask("איזה מכרזים צריך להגיש החודש?", { tender_id: GLOVES, follow_up: null });
+  check("submissions this month: all tenders, not the page's, no issues", p1.status === 200 && /מועדי הגשה/.test(p1.reply) && /החודש/.test(p1.reply) && /במכרזים הפעילים/.test(p1.reply) && !/לתשומת לב/.test(p1.reply), p1.reply?.split("\n")[0]);
+  const p2 = await ask("מי מטפל במשימות הפתוחות?", { tender_id: GLOVES, follow_up: null });
+  check("who handles the open tasks: by assignee", p2.status === 200 && /חלוקה לפי אחראים/.test(p2.reply) && /ללא אחראי/.test(p2.reply), p2.reply?.split("\n").slice(0, 3).join(" | "));
   const a6 = await ask("ספר לי בדיחה");
   check("unknown question: fixed reply", a6.status === 200 && a6.reply === NO_AI_REPLY, `${a6.status}`);
   const a7 = await ask("סמן את המשימה כבוצעה");

@@ -210,7 +210,7 @@ ok("readFollowUp drops an unknown topic", readFollowUp({ kind: "content", topic:
 }
 {
   const r = intent(ask("איזה מכרזים מגישים החודש?"));
-  ok("'which tenders do we submit this month' → submission dates, 30 days", r?.kind === "deadlines" && r.submissionOnly && r.period?.days === 30, r);
+  ok("'which tenders do we submit this month' → submission dates, this calendar month", r?.kind === "deadlines" && r.submissionOnly && r.period?.month === true, r);
 }
 ok("'what do we need to take part' → threshold", content(ask("מה צריך כדי להשתתף?", { page: FIRE }), "threshold", FIRE), ask("מה צריך כדי להשתתף?", { page: FIRE }));
 ok("'how long is the contract' → requirements", content(ask("כמה זמן החוזה?", { page: FIRE }), "requirements", FIRE), ask("כמה זמן החוזה?", { page: FIRE }));
@@ -281,6 +281,39 @@ for (const [q, re] of [["שלום, מה אתה יודע לעשות?", /אני ע
 {
   const r = intent(ask("יש משימות דחופות?"));
   ok("'urgent tasks' → open tasks due within a week", r?.kind === "tasks" && r.state === "open" && r.period?.days === 7, r);
+}
+
+// Production acceptance (13.12): questions across tenders win over the tender of the screen,
+// and general words of a "who handles" question are not searched in the task titles
+for (const q of ["איזה מכרזים צריך להגיש החודש?", "אילו מכרזים מגישים החודש?", "איזה מכרז צריך להגיש החודש?", "מה מגישים החודש בכל המכרזים?", "מה המכרז הכי דחוף?"]) {
+  const r = intent(ask(q, { page: FIRE }));
+  ok(`'${q}' from a tender page → submission dates of all tenders`, r?.kind === "deadlines" && r.tenderId === null && r.submissionOnly, r);
+}
+{
+  const r = intent(ask("איזה מכרזים צריך להגיש החודש?", { page: FIRE }));
+  ok("'this month' is the calendar month", r?.kind === "deadlines" && r.period?.month === true, r);
+  const n = intent(ask("מה מגישים בחודש הקרוב?"));
+  ok("'next month' stays 30 days", n?.kind === "deadlines" && n.period?.days === 30 && !n.period?.month, n);
+}
+{
+  const r = intent(ask("מתי צריך להגיש?", { page: FIRE }));
+  ok("'when do we submit' on a page → still that tender", r?.kind === "submission" && r.tenderId === FIRE, r);
+  const t = intent(ask("מה תנאי הסף במכרזים?", { page: FIRE }));
+  ok("'threshold in the tenders' on a page → across tenders", t?.kind === "content" && t.tenderId === null, t);
+}
+for (const q of ["מי מטפל במשימות הפתוחות?", "מי אחראי על המשימות?", "מי מטפל במה?", "מי עושה מה?", "איך מתחלקות המשימות?", "כמה משימות יש לכל אחד?", "חלוקת המשימות לפי אחראים", "מי אחראי על המשימות שנשארו?"]) {
+  const r = intent(ask(q, { page: FIRE }));
+  ok(`'${q}' → open tasks by assignee, no word search`, r?.kind === "tasks" && r.byAssignee === true && !r.words && r.state === "open" && r.tenderId === FIRE, r);
+}
+{
+  const r = intent(ask("מי מטפל במשימות שבאיחור?", { page: FIRE }));
+  ok("'who handles the overdue tasks' → overdue tasks by assignee", r?.kind === "tasks" && r.byAssignee === true && r.state === "overdue" && !r.words, r);
+  const g = intent(ask("מי מטפל בערבות?", { page: FIRE }));
+  ok("'who handles the guarantee' still searches the word", g?.kind === "tasks" && !g.byAssignee && (g.words ?? []).includes("בערבות"), g);
+  const d = intent(ask("מי מטפל במשימות הפתוחות בכל המכרזים?", { page: FIRE }));
+  ok("'who handles the open tasks in all tenders' → across, by assignee", d?.kind === "tasks" && d.byAssignee === true && d.tenderId === null, d);
+  const u = intent(ask("יש משימות שלא שויכו?", { page: FIRE }));
+  ok("'unassigned tasks' unchanged", u?.kind === "tasks" && u.unassigned === true && !u.byAssignee, u);
 }
 
 console.log(`Intent (no AI): ${pass} passed, ${fail} failed`);
