@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, CloudUpload, FileText, Mail, MoreHorizontal, Pencil, Printer, Trash2 } from "lucide-react";
+import { ChevronDown, CloudUpload, FileText, History, Mail, MoreHorizontal, Pencil, Printer, Trash2 } from "lucide-react";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
@@ -23,6 +23,7 @@ import {
 import { deleteTender } from "@/lib/tenders-storage";
 import type { Tender, TenderStatus } from "@/lib/types";
 import { EmailDialog } from "./EmailDialog";
+import { StatusHistoryDialog } from "./StatusHistoryDialog";
 import { DepartmentTag } from "./Tags";
 
 const MOVED_MESSAGES: Record<TenderList, string> = {
@@ -54,11 +55,14 @@ export function TenderHeader({
   tender,
   from,
   driveExport,
+  statusHistory,
 }: {
   tender: Tender;
   from: TenderList;
   // Shown only when the n8n export is set up on the server (ADR-38)
   driveExport: boolean;
+  // The "status history" button, shown only when its n8n read path is set up (ADR-46)
+  statusHistory: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -68,6 +72,8 @@ export function TenderHeader({
   const [pending, setPending] = useState<TenderStatus | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpening, setHistoryOpening] = useState(0);
   // Tender number (ADR-44): the saved value, and the dialog's draft while it is open (null: closed)
   const [tenderNumber, setTenderNumber] = useState(tender.tender_number);
   const [numberDraft, setNumberDraft] = useState<string | null>(null);
@@ -212,22 +218,38 @@ export function TenderHeader({
           </div>
         </div>
         <div className="flex flex-col gap-2 md:flex-row md:items-center">
-          <div className="md:w-[180px]">
-            <label htmlFor="tender-status" className="sr-only">
-              סטטוס
-            </label>
-            <Select
-              id="tender-status"
-              value={status}
-              disabled={saving}
-              onChange={(e) => setPending(e.target.value as TenderStatus)}
-            >
-              {STATUSES.map((s) => (
-                <option key={s.key} value={s.key}>
-                  {s.label}
-                </option>
-              ))}
-            </Select>
+          {/* The status and, next to it, its history (ADR-46) */}
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1 md:w-[180px] md:flex-none">
+              <label htmlFor="tender-status" className="sr-only">
+                סטטוס
+              </label>
+              <Select
+                id="tender-status"
+                value={status}
+                disabled={saving}
+                onChange={(e) => setPending(e.target.value as TenderStatus)}
+              >
+                {STATUSES.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {statusHistory && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryOpening((n) => n + 1);
+                  setHistoryOpen(true);
+                }}
+                className={`${buttonClasses("secondary")} shrink-0`}
+              >
+                <History size={16} strokeWidth={1.75} aria-hidden />
+                היסטוריית סטטוסים
+              </button>
+            )}
           </div>
           {/* On mobile: export and email on their own row (DESIGN: התאמה לנייד) */}
           <div className="flex items-center gap-2">
@@ -347,6 +369,14 @@ export function TenderHeader({
           </Field>
         </form>
       </Dialog>
+      {statusHistory && (
+        <StatusHistoryDialog
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          tenderId={tender.id}
+          opening={historyOpening}
+        />
+      )}
       <EmailDialog open={emailOpen} onClose={() => setEmailOpen(false)} tender={tender} />
       <ConfirmDeleteDialog
         open={deleteOpen}

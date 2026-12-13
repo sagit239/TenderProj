@@ -174,6 +174,7 @@ Supabase
 
 **n8n (אוטומציות חיצוניות, ADR-37):** הקריאות יוצאות רק מצד השרת, דרך `lib/n8n.ts`, ב-POST עם JSON, עם הסוד המשותף בכותרת `X-Webhook-Secret` (Header Auth ב-Webhook של n8n) ועם מגבלת זמן.
 - **Tender Status History Logger:** ‏`N8N_STATUS_WEBHOOK_URL`. גוף הבקשה: `tender_id` (UUID), ‏`tender_name`, ‏`tender_number` (מחרוזת, או `null` כשאין; ADR-44), ‏`old_status`, ‏`new_status` (הקודים באנגלית, למשל `reviewing`), ‏`changed_by` (המייל של המשתמשת המחוברת, מה-Session בשרת) ו-`changed_at` (ISO 8601 ב-UTC, בדיוק של שנייה). מגבלת זמן: 10 שניות.
+- **קריאת היסטוריית הסטטוסים (ADR-46):** ‏`N8N_STATUS_HISTORY_WEBHOOK_URL`, מסלול שני באותו Workflow. גוף הבקשה: `tender_id` (UUID) בלבד. התשובה: `success` ו-`history` (‏`[{changed_at, old_status, new_status, changed_by}]`, מהחדש לישן, עד 200). מגבלת זמן: 10 שניות.
 - **Tender Summary Export to Google Drive (ADR-38):** ‏`N8N_EXPORT_WEBHOOK_URL`. גוף הבקשה: `tender_id` (UUID), ‏`tender_name`, ‏`requirements` (‏`[{requirement, mandatory}]`, ‏`mandatory` תמיד `null`), ‏`tasks` (‏`[{task, assigned_to, due_date, is_done}]`: כל המשימות, האחראים מופרדים ב-", ", ו-`null` כשאין אחראי או תאריך), ‏`clarification_questions` (מחרוזות: `issues.suggested_question` מכל הסעיפים, בלי ריקות ובלי כפילויות, בהשוואה שמתעלמת מרווחים ומאותיות גדולות/קטנות), ו-`timeline` (‏`[{event, date}]` מטבלת `deadlines`). תאריכים בפורמט YYYY-MM-DD לפי שעון ישראל. התשובה הצפויה: `success`, ‏`message`, ‏`document_id`, ‏`document_url`, ‏`folder_url`. ה-Workflow יוצר מסמך Google Docs חדש בכל קריאה. מגבלת זמן: 60 שניות.
 - **Tender Manager AI Assistant (ADR-39):** ‏`N8N_ASSISTANT_WEBHOOK_URL`. הפירוט בסעיף "עוזר ה-AI" שלמטה.
 - **מצבי הגדרה:** בלי כתובת ה-Webhook, האוטומציה כבויה, ולא נשלח ולא נרשם כלום. הגדרה חלקית או שגויה (כתובת בלי סוד, סוד בלי אף כתובת, כתובת לא תקינה, כתובת שאינה https, או סוד קצר מ-16 תווים) לא שולחת כלום, ורושמת שגיאת הגדרה בלוג השרת (`[n8n] ... configuration error`). תשובת שגיאה, ניתוק או חריגה ממגבלת הזמן נרשמים בלוג בלבד.
@@ -378,6 +379,7 @@ Supabase
 - `CRON_SECRET`
 - `APP_URL`
 - `N8N_STATUS_WEBHOOK_URL` (לא חובה. כתובת ה-Production של ה-Webhook של היסטוריית הסטטוסים. ריק = כבוי)
+- `N8N_STATUS_HISTORY_WEBHOOK_URL` (לא חובה. כתובת ה-Production של מסלול הקריאה של היסטוריית הסטטוסים. ריק = הכפתור "היסטוריית סטטוסים" לא מוצג)
 - `N8N_EXPORT_WEBHOOK_URL` (לא חובה. כתובת ה-Production של ה-Webhook של הייצוא ל-Google Drive. ריק = האפשרות לא מוצגת)
 - `N8N_WEBHOOK_SECRET` (סוד משותף ל-Webhooks של n8n, לפחות 16 תווים)
 - `ASSISTANT_ENABLED` (לא חובה. `true` מפעיל את עוזר ה-AI. ברירת מחדל: כבוי)
@@ -759,3 +761,14 @@ Supabase
 - `tests/assistant/intent-no-ai.ts` (ניסוחים טבעיים, מספרים, הבהרה והמשך) רץ ב-`npm run test:assistant`, ו-`no-ai.ts` בודק את התשובות מול מסד הפיתוח.
 - הכללים מבוססים על קבוצות מילים. ניסוח חריג מאוד עלול לקבל "לא הצלחתי להבין". במקרה כזה מוסיפים מילה לקבוצה ובדיקה ל-`intent-no-ai.ts`.
 - **בדיקת קבלה (13.12.2026):** המשתמשת בדקה את העוזר ב-Production (גרסה `1674dbf`), וכל השאלות נענו בצורה תקינה. ההחלטה מיושמת ונסגרה.
+
+### ADR-46: הצגת היסטוריית הסטטוסים מתוך n8n, במסלול קריאה באותו Workflow
+**הקשר:** אוטומציה 1 שומרת כל שינוי סטטוס בטבלת `TenderStatusHistory` ב-n8n, אבל במערכת לא היה אפשר לראות את ההיסטוריה. המשתמשת ביקשה להציג אותה בכותרת המכרז, בלי Workflow חדש, בלי שכפול נתונים ובלי שינוי במסד הנתונים.
+**החלטה:**
+- **ב-n8n:** ל-Workflow הקיים "Tender Status History Logger" (`cHfRAYyKenMQnRTU`) נוסף מסלול נפרד, בלי לשנות את ה-Nodes של מסלול התיעוד: `Receive History Request` (Webhook ‏POST ‏`tender-status-history-read`, עם אותו Header Auth) ← `Validate History Request` (‏`tender_id` חייב להיות UUID; אחרת `Respond Invalid History Request` עם 400) ← `Get Status History` (Data Table, קריאת השורות של `tender_id` בלבד, ממשיך גם כשאין שורות) ← `Sort and Shape History` (Code: מהחדש לישן, רק ארבעה שדות) ← `Return History`. הגדרות ה-Workflow לא שונו, כולל אי-שמירת נתוני ההרצות. גיבוי הגרסה הקודמת: `docs/n8n/automation-1-backup-458348eb.json`, וגם בהיסטוריית הגרסאות ב-n8n.
+- **במערכת:** Server Action ‏`getStatusHistory` ב-`app/(app)/tenders/[id]/actions.ts`: בודק התחברות ושהמכרז קריא למשתמש/ת (RLS), ורק אז קורא ל-n8n דרך `requestStatusHistory` ב-`lib/n8n.ts`, עם הסוד המשותף מהשרת. התשובה מסוננת ונבדקת, וממוינת שוב מהחדש לישן. המייל של מי שביצע מוחלף בשם איש הצוות כשהוא ברשימת `team_members` (בלי תלות באותיות גדולות/קטנות). הקומפוננטה `StatusHistoryDialog` טוענת מחדש בכל פתיחה.
+**השלכות:**
+- אין שינוי במסד הנתונים ואין עותק של ההיסטוריה במערכת. מסלול התיעוד וה-Nodes שלו לא השתנו. אין AI.
+- ב-Preview לא מוגדרת `N8N_STATUS_HISTORY_WEBHOOK_URL`, כמו שאר כתובות n8n, ולכן הכפתור לא מוצג שם.
+- ההיסטוריה כוללת רק שינויים מאז 06.12.2026, ותקלה ב-n8n בזמן שינוי סטטוס עלולה להשאיר בה פער (ADR-37). תקלה בקריאה מציגה הודעה וכפתור "ניסיון חוזר", ושאר המסך עובד.
+- `tests/assistant/status-history.ts` (רץ ב-`npm run test:assistant`) בודק את הקריאה מול n8n מדומה. `dev-with-mocks.mjs` מדמה גם את מסלול הקריאה.

@@ -6,7 +6,7 @@ import "server-only";
 const SECRET_HEADER = "X-Webhook-Secret";
 const MIN_SECRET_LENGTH = 16;
 const STATUS_TIMEOUT_MS = 10_000;
-const WEBHOOK_URL_VARS = ["N8N_STATUS_WEBHOOK_URL", "N8N_EXPORT_WEBHOOK_URL"];
+const WEBHOOK_URL_VARS = ["N8N_STATUS_WEBHOOK_URL", "N8N_EXPORT_WEBHOOK_URL", "N8N_STATUS_HISTORY_WEBHOOK_URL"];
 
 type WebhookConfig =
   | { state: "off" }
@@ -82,6 +82,71 @@ export async function sendStatusChangeEvent(event: StatusChangeEvent): Promise<v
     const reason = err instanceof Error ? err.name : "unknown error";
     console.error(`[n8n] status history: request failed: ${reason} (tender ${event.tender_id})`);
   }
+}
+
+// ---- Status history read path (ADR-46): a second webhook in the same n8n workflow ----
+
+const HISTORY_URL_VAR = "N8N_STATUS_HISTORY_WEBHOOK_URL";
+const HISTORY_TIMEOUT_MS = 10_000;
+const MAX_HISTORY = 200;
+
+// Whether the "status history" button should be shown: hidden only when it is not set up at all
+export function isStatusHistorySetUp(): boolean {
+  return webhookConfig(HISTORY_URL_VAR).state !== "off";
+}
+
+export type StatusHistoryRow = { changed_at: string; old_status: string; new_status: string; changed_by: string };
+
+export type StatusHistoryResult =
+  | { ok: true; history: StatusHistoryRow[] }
+  | { ok: false; error: "not_configured" | "config" | "failed" };
+
+function shortText(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+// Reads the saved status changes of one tender from the n8n Data Table, newest first.
+// Only the tender id is sent. Nothing is logged except codes and the tender id.
+export async function requestStatusHistory(tenderId: string): Promise<StatusHistoryResult> {
+  const config = webhookConfig(HISTORY_URL_VAR);
+  if (config.state === "off") return { ok: false, error: "not_configured" };
+  if (config.state === "invalid") {
+    console.error(`[n8n] status history read: configuration error: ${config.reason}`);
+    return { ok: false, error: "config" };
+  }
+  let res: Response;
+  try {
+    res = await postJson(config.url, config.secret, { tender_id: tenderId }, HISTORY_TIMEOUT_MS);
+  } catch (err) {
+    const reason = err instanceof Error ? err.name : "unknown error";
+    console.error(`[n8n] status history read: request failed: ${reason} (tender ${tenderId})`);
+    return { ok: false, error: "failed" };
+  }
+  const parsed: unknown = await res.json().catch(() => null);
+  // "Respond to Webhook" may answer with a one-item list
+  const raw = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed;
+  const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  if (!res.ok || data.success !== true || !Array.isArray(data.history)) {
+    console.error(`[n8n] status history read: unexpected answer (${res.status}, success=${String(data.success)}) (tender ${tenderId})`);
+    return { ok: false, error: "failed" };
+  }
+  const history = data.history
+    .map((item): StatusHistoryRow | null => {
+      const row = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+      const changedAt = shortText(row.changed_at, 40);
+      if (!changedAt || Number.isNaN(Date.parse(changedAt))) return null;
+      return {
+        changed_at: new Date(changedAt).toISOString(),
+        old_status: shortText(row.old_status, 60),
+        new_status: shortText(row.new_status, 60),
+        changed_by: shortText(row.changed_by, 200),
+      };
+    })
+    .filter((row): row is StatusHistoryRow => row !== null)
+    // Sorted here too, so the order never depends on the workflow alone
+    .sort((a, b) => Date.parse(b.changed_at) - Date.parse(a.changed_at))
+    .slice(0, MAX_HISTORY);
+  return { ok: true, history };
 }
 
 const EXPORT_URL_VAR = "N8N_EXPORT_WEBHOOK_URL";

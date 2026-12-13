@@ -54,6 +54,7 @@ const env = {
   ASSISTANT_TOKEN_SECRET: secrets.tokenSecret,
   ASSISTANT_BLOCKED_TERMS: "Acme;גזית",
   N8N_STATUS_WEBHOOK_URL: "http://localhost:4101/status",
+  N8N_STATUS_HISTORY_WEBHOOK_URL: "http://localhost:4101/status-history",
   N8N_EXPORT_WEBHOOK_URL: "http://localhost:4101/export",
   APP_URL: `http://localhost:${port}`,
   ...(prodCheck && !process.argv.includes("--no-vercel-env") ? { VERCEL_ENV: "production" } : {}),

@@ -15,7 +15,7 @@ import { Tabs } from "@/components/ui/Tabs";
 import { createClient } from "@/lib/db/server";
 import { isTenderList, listForStatus, tenderHref, type TenderList } from "@/lib/tenders";
 import { isAnalysisRunning } from "@/lib/analysis";
-import { isDriveExportSetUp } from "@/lib/n8n";
+import { isDriveExportSetUp, isStatusHistorySetUp } from "@/lib/n8n";
 import type {
   AnalysisProposal,
   ChangeReport,
@@ -118,7 +118,12 @@ export default async function TenderPage({
   return (
     <>
       <AssistantTenderContext id={tender.id} name={tender.name} />
-      <TenderHeader tender={tender} from={from} driveExport={isDriveExportSetUp()} />
+      <TenderHeader
+        tender={tender}
+        from={from}
+        driveExport={isDriveExportSetUp()}
+        statusHistory={isStatusHistorySetUp()}
+      />
       <Tabs
         label="חלקי המכרז"
         active={tab.key}

@@ -2,7 +2,7 @@
 
 import { after } from "next/server";
 import { createClient } from "@/lib/db/server";
-import { sendStatusChangeEvent } from "@/lib/n8n";
+import { requestStatusHistory, sendStatusChangeEvent } from "@/lib/n8n";
 import { loadTenderSummary, summaryPartsText } from "@/lib/summary";
 import { cleanTenderNumber, STATUSES } from "@/lib/tenders";
 import type { SummaryPart, TenderStatus } from "@/lib/types";
@@ -114,4 +114,46 @@ export async function getEmailDraft(tenderId: string): Promise<EmailDraft | null
   } catch {
     return null;
   }
+}
+
+export type StatusHistoryEntry = {
+  changed_at: string;
+  old_status: string;
+  new_status: string;
+  // The team member's name when the email belongs to one, otherwise the email as saved
+  changed_by: string;
+};
+
+export type StatusHistoryResponse =
+  | { ok: true; history: StatusHistoryEntry[] }
+  | { ok: false; error: "unauthorized" | "invalid" | "not_found" | "not_configured" | "failed" };
+
+// Status history of one tender (ADR-46), read from n8n on every call. The tender must be readable
+// by the signed-in user (RLS) before anything is requested; only the tender id goes to n8n.
+export async function getStatusHistory(tenderId: string): Promise<StatusHistoryResponse> {
+  if (typeof tenderId !== "string" || !UUID.test(tenderId)) return { ok: false, error: "invalid" };
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getClaims();
+  if (!auth?.claims) return { ok: false, error: "unauthorized" };
+  const { data: tender, error: readError } = await supabase.from("tenders").select("id").eq("id", tenderId).maybeSingle();
+  if (readError) return { ok: false, error: "failed" };
+  if (!tender) return { ok: false, error: "not_found" };
+
+  const result = await requestStatusHistory(tender.id);
+  if (!result.ok) return { ok: false, error: result.error === "not_configured" ? "not_configured" : "failed" };
+
+  // Names of team members by email; a failure here only means emails are shown
+  const { data: members } = await supabase.from("team_members").select("name, email");
+  const names = new Map<string, string>();
+  for (const m of members ?? []) {
+    const email = typeof m.email === "string" ? m.email.trim().toLowerCase() : "";
+    if (email && typeof m.name === "string" && m.name.trim() && !names.has(email)) names.set(email, m.name.trim());
+  }
+  return {
+    ok: true,
+    history: result.history.map((row) => ({
+      ...row,
+      changed_by: names.get(row.changed_by.toLowerCase()) ?? row.changed_by,
+    })),
+  };
 }

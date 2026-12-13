@@ -1,4 +1,4 @@
-// Mock of n8n automations 1 and 2 (status history, Drive export). Mode for /export is read from .local/automations-mode.txt on each request:
+// Mock of n8n automations 1 and 2 (status history and its read path, Drive export). Mode for /export is read from .local/automations-mode.txt on each request:
 // ok | fail | slow | notsuccess | badlink | notjson
 import http from "node:http";
 import fs from "node:fs";
@@ -14,6 +14,17 @@ http.createServer((req, res) => {
     fs.appendFileSync(log, JSON.stringify({ at: new Date().toISOString(), url: req.url, mode,
       secretOk: req.headers["x-webhook-secret"] === process.env.MOCK_SECRET, type: req.headers["content-type"], body: JSON.parse(body || "null") }) + "\n");
     const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
+    // Status history read path (ADR-46). Rows for any tender come from .local/history-rows.json
+    // ({ "<tender id>": [rows] }); unknown tenders get an empty list. history-mode.txt: ok | fail | forbidden
+    if (req.url === "/status-history") {
+      const hmode = fs.existsSync(new URL("history-mode.txt", dir)) ? fs.readFileSync(new URL("history-mode.txt", dir), "utf8").trim() : "ok";
+      if (hmode === "forbidden" || req.headers["x-webhook-secret"] !== process.env.MOCK_SECRET) { res.writeHead(403); return res.end("Authorization data is wrong!"); }
+      if (hmode === "fail") return json(500, { success: false, message: "boom" });
+      const file = new URL("history-rows.json", dir);
+      const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+      const id = String(JSON.parse(body || "{}").tender_id ?? "");
+      return json(200, { success: true, history: all[id] ?? [] });
+    }
     if (req.url !== "/export") return json(200, { ok: true });
     n++;
     if (mode === "forbidden") { res.writeHead(403); return res.end("Authorization data is wrong!"); }

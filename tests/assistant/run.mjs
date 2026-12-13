@@ -15,6 +15,7 @@ const suites = [
   ["demo-filter.ts", false],
   ["intent.ts", false],
   ["intent-no-ai.ts", false],
+  ["status-history.ts", false],
   ["a4.ts", true],
   ["a6-overdue.ts", true],
 ];
