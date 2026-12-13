@@ -11,6 +11,9 @@
 //                                                                the same without VERCEL_ENV (fails closed)
 //   node tests/assistant/dev-with-mocks.mjs --no-ai              the assistant with its AI path off (ADR-43):
 //                                                                the assistant mock is not started at all
+//   node tests/assistant/dev-with-mocks.mjs --prod-check --approved --ai-approved --own-secret
+//                                                                as Production with the AI path approved (ADR-49), the
+//                                                                assistant with its own n8n secret (N8N_ASSISTANT_SECRET)
 //   node tests/assistant/dev-with-mocks.mjs --prod-check --approved --no-ai
 //                                                                as Production with the assistant approved,
 //                                                                operational questions only
@@ -26,7 +29,11 @@ const root = path.resolve(here, "../..");
 const local = path.join(here, ".local");
 fs.mkdirSync(local, { recursive: true });
 
+const ownSecret = process.argv.includes("--own-secret");
 const secrets = { webhookSecret: randomBytes(24).toString("hex"), tokenSecret: randomBytes(32).toString("hex") };
+// The assistant's own secret: the assistant mock accepts only it, the automations mock only the shared one
+const assistantSecret = ownSecret ? randomBytes(24).toString("hex") : secrets.webhookSecret;
+if (ownSecret) secrets.assistantSecret = assistantSecret;
 fs.writeFileSync(path.join(local, "secrets.json"), JSON.stringify(secrets));
 
 const prodCheck = process.argv.includes("--prod-check");
@@ -40,7 +47,7 @@ const start = (cmd, args, env, shell = false) => {
 };
 
 // Without the AI path nothing may call n8n, so its mock does not even run
-if (!noAi) start(process.execPath, [path.join(here, "mock-assistant.mjs")], { MOCK_SECRET: secrets.webhookSecret });
+if (!noAi) start(process.execPath, [path.join(here, "mock-assistant.mjs")], { MOCK_SECRET: assistantSecret });
 start(process.execPath, [path.join(here, "mock-automations.mjs")], { MOCK_SECRET: secrets.webhookSecret });
 
 // Values already in the environment win over .env in Next.js, so these replace any real
@@ -49,6 +56,8 @@ const env = {
   ASSISTANT_ENABLED: "true",
   ASSISTANT_AI_ENABLED: noAi ? "false" : "true",
   ...(process.argv.includes("--approved") ? { ASSISTANT_PRODUCTION_APPROVED: "true" } : {}),
+  ...(process.argv.includes("--ai-approved") ? { ASSISTANT_AI_PRODUCTION_APPROVED: "true" } : {}),
+  ...(ownSecret ? { N8N_ASSISTANT_SECRET: assistantSecret } : {}),
   N8N_ASSISTANT_WEBHOOK_URL: "http://localhost:4102/assistant",
   N8N_WEBHOOK_SECRET: secrets.webhookSecret,
   ASSISTANT_TOKEN_SECRET: secrets.tokenSecret,
@@ -56,7 +65,10 @@ const env = {
   N8N_STATUS_WEBHOOK_URL: "http://localhost:4101/status",
   N8N_STATUS_HISTORY_WEBHOOK_URL: "http://localhost:4101/status-history",
   N8N_EXPORT_WEBHOOK_URL: "http://localhost:4101/export",
-  APP_URL: `http://localhost:${port}`,
+  // --own-secret (as Production, ADR-49): APP_URL is some other address, and the assistant's
+  // tools are reached only through ASSISTANT_APP_URL
+  APP_URL: ownSecret ? "https://reset-only.example.com" : `http://localhost:${port}`,
+  ...(ownSecret ? { ASSISTANT_APP_URL: `http://localhost:${port}` } : {}),
   ...(prodCheck && !process.argv.includes("--no-vercel-env") ? { VERCEL_ENV: "production" } : {}),
 };
 const app = start("npx", ["next", prodCheck ? "start" : "dev", "-p", String(port)], env, true);

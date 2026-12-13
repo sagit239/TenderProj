@@ -7,7 +7,8 @@ import fs from "node:fs";
 const dir = new URL("./.local/", import.meta.url);
 fs.mkdirSync(dir, { recursive: true });
 const SECRET = process.env.MOCK_SECRET;
-const ALLOWED_ORIGINS = ["http://localhost:3000"];
+// 3001: the Production check (dev-with-mocks.mjs --prod-check)
+const ALLOWED_ORIGINS = ["http://localhost:3000", "http://localhost:3001"];
 const log = (obj) => fs.appendFileSync(new URL("assistant-requests.jsonl", dir), JSON.stringify({ at: new Date().toISOString(), ...obj }) + "\n");
 const memory = new Map(); // session_id -> messages (like Simple Memory)
 

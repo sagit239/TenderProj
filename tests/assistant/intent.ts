@@ -153,6 +153,23 @@ const direct = (r: Route) => (r.kind === "direct" ? r.intent : null);
   ok("\"של מכרז ...\" is a tender, not a name", r4?.kind === "tasks" && r4.tenderId === GLOVES, r4);
 }
 
+// ---- AI on: a date of a kind stays direct; asking what to write in it goes to the AI ----
+for (const q of ["מתי צריך להגיש שאלות הבהרה?", "מתי מועד שאלות ההבהרה במכרז הכפפות?", "עד מתי אפשר לשאול שאלות הבהרה?", "מתי כנס המציעים?"]) {
+  const r = direct(ask(q, { page: GLOVES }));
+  ok(`AI on, a date → direct: ${q}`, r?.kind === "deadlines" && Boolean(r.dtype), ask(q, { page: GLOVES }));
+}
+for (const q of ["אילו משימות חשובות פתוחות?", "מי מטפל בערבות?"]) {
+  const r = direct(ask(q, { page: GLOVES }));
+  ok(`AI on, tasks → direct: ${q}`, r?.kind === "tasks", ask(q, { page: GLOVES }));
+}
+for (const q of ["אילו שאלות הבהרה כדאי לשלוח?", "סכם את הדרישות של המכרז", "מה תנאי הסף במכרז?"]) {
+  ok(`AI on, content → AI: ${q}`, ask(q, { page: GLOVES }).kind === "ai", ask(q, { page: GLOVES }));
+}
+{
+  const r = ask("אילו סעיפים בעייתיים יש במכרז, ואילו שאלות הבהרה כדאי לשלוח?", { page: GLOVES });
+  ok("\"במכרז, ואילו שאלות…\" is not a tender name → AI on the tender of the page", r.kind === "ai" && r.tenderIds?.[0] === GLOVES, r);
+}
+
 // ---- Requests to change something are refused, without data or AI ----
 for (const q of ["סמן בבקשה את המשימה 'הגשת ההצעה' במכרז הכפפות כבוצעה.", "תשנה את הסטטוס של מכרז הכפפות להוגש", "בבקשה תוסיף משימה לדנה", "שייך את המשימה לדנה"]) {
   const r = ask(q);

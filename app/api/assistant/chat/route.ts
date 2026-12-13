@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/db/server";
-import { assistantConfig } from "@/lib/assistant/config";
+import { assistantAppOrigin, assistantConfig } from "@/lib/assistant/config";
 import { demoOnly, getTenderAnalysis, israelDate, loadDirectory, privacyMapFor } from "@/lib/assistant/data";
 import { answerDirect, unknownAnswer } from "@/lib/assistant/direct";
 import { followUpOf, NO_AI_REPLY, readFollowUp, routeQuestion } from "@/lib/assistant/intent";
@@ -41,14 +41,8 @@ function readRecent(value: unknown): { q: string; a: string }[] {
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-// The address n8n calls the tools at; n8n checks it against its own allow-list
-function appOrigin(request: Request) {
-  try {
-    return new URL(process.env.APP_URL ?? "").origin;
-  } catch {
-    return new URL(request.url).origin;
-  }
-}
+// The address n8n calls the tools at; n8n checks it against its own allow-list (ADR-49)
+const appOrigin = (request: Request) => assistantAppOrigin(process.env, request.url);
 
 export async function POST(request: Request) {
   const started = Date.now();

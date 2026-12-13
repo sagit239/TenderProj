@@ -32,6 +32,7 @@ node tests/assistant/dev-with-mocks.mjs
 | `leak.ts` | שבכל מה שנשלח ל-n8n המדומה אין שמות, מיילים או קישורים | `node --conditions=react-server --import tsx --env-file=.env tests/assistant/leak.ts tests/assistant/.local/assistant-requests.jsonl` |
 | `mk-expired.ts` | יוצר אסימון שיחה שפג, לבדיקת "השיחה הקודמת הסתיימה" | `node --conditions=react-server --import tsx tests/assistant/mk-expired.ts <user id>` |
 | `no-ai.ts` | העוזר בלי מסלול ה-AI (ADR-43, ADR-45): תשובות תפעוליות ומהניתוח השמור, "לא הבנתי" לשאלה לא מזוהה, שאלת המשך, כלים חסומים. מריצים עם `dev-with-mocks.mjs --no-ai`, או `--prod-check --approved --no-ai` (הגדרת ההרצה `assistant-prod-no-ai`) | `node --conditions=react-server --import tsx --env-file=.env --env-file=.env.test.local tests/assistant/no-ai.ts http://localhost:3001` |
+| `prod-ai.ts` | כמו Production עם AI ומפתח נפרד לעוזר (ADR-49): שאלות פשוטות נשארות ישירות ולא נשלח כלום ל-n8n, שאלה פתוחה מגיעה לסוכן והכלים עובדים רק עם המפתח של העוזר, זיכרון. אחרי `npm run build` מריצים `dev-with-mocks.mjs --prod-check --approved --ai-approved --own-secret` | `node --conditions=react-server --import tsx --env-file=.env --env-file=.env.test.local tests/assistant/prod-ai.ts http://localhost:3001` |
 | `login-helper.ts` | מחבר את משתמשת הבדיקה בדפדפן | `node --env-file=.env --env-file=.env.test.local --import tsx tests/assistant/login-helper.ts` |
 
 ## בדיקה שהעוזר חסום במערכת האמיתית

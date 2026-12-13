@@ -66,12 +66,16 @@ export function readAssistantConfig(env: Env = process.env): AssistantConfig {
     if (url.protocol !== "https:" && !(isLocal && url.protocol === "http:")) {
       return { state: "invalid", reason: "N8N_ASSISTANT_WEBHOOK_URL must use https" };
     }
-    const webhookSecret = env.N8N_WEBHOOK_SECRET?.trim() ?? "";
+    // The assistant's own n8n secret when set (Production: not shared with automations 1 and 2),
+    // otherwise the shared one
+    const ownSecret = env.N8N_ASSISTANT_SECRET?.trim() ?? "";
+    const secretVar = ownSecret ? "N8N_ASSISTANT_SECRET" : "N8N_WEBHOOK_SECRET";
+    const webhookSecret = ownSecret || (env.N8N_WEBHOOK_SECRET?.trim() ?? "");
     if (webhookSecret.length < MIN_WEBHOOK_SECRET) {
-      return { state: "invalid", reason: `N8N_WEBHOOK_SECRET must be at least ${MIN_WEBHOOK_SECRET} characters` };
+      return { state: "invalid", reason: `${secretVar} must be at least ${MIN_WEBHOOK_SECRET} characters` };
     }
     if (tokenSecret === webhookSecret) {
-      return { state: "invalid", reason: "ASSISTANT_TOKEN_SECRET must differ from N8N_WEBHOOK_SECRET" };
+      return { state: "invalid", reason: `ASSISTANT_TOKEN_SECRET must differ from ${secretVar}` };
     }
     ai = { webhookUrl: url.toString(), webhookSecret };
   }
@@ -119,4 +123,18 @@ export function assistantMode(): "off" | "direct" | "ai" {
   const config = assistantConfig();
   if (config.state !== "ready") return "off";
   return config.ai ? "ai" : "direct";
+}
+
+// The app address sent to n8n, which calls the tools there and checks it against its allow-list.
+// ASSISTANT_APP_URL when set (ADR-49: Production, so that APP_URL and the password reset stay as
+// they are), otherwise APP_URL, otherwise the address of the request.
+export function assistantAppOrigin(env: Record<string, string | undefined>, requestUrl: string): string {
+  for (const value of [env.ASSISTANT_APP_URL, env.APP_URL]) {
+    try {
+      if (value?.trim()) return new URL(value.trim()).origin;
+    } catch {
+      // not a valid address: try the next one
+    }
+  }
+  return new URL(requestUrl).origin;
 }

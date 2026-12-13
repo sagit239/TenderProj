@@ -111,6 +111,8 @@ const STOP = new Set([
   "דמו", "-", "–", "מכרז", "מכרזים", "של", "את", "על", "עם", "אל", "או", "גם", "כל", "לכל", "בכל", "הכל",
   "מה", "מי", "מתי", "איך", "כמה", "אילו", "איזה", "איזו", "יש", "אין", "הוא", "היא", "הם", "הן", "זה", "הזה",
   "זאת", "הזאת", "לי", "שלי", "רק", "עוד", "כבר", "בבקשה", "תודה", "מס", "מספר",
+  // A second question joined with "ו" ("במכרז, ואילו שאלות…") is not a tender name
+  "ואילו", "ואיזה", "ואיזו", "ומה", "ומי", "ומתי", "וכמה", "ואיך", "והאם", "האם",
 ]);
 
 // A word as written, and without one or two glued Hebrew prefix letters (ו, ה, ב, כ, ל, מ, ש)
@@ -254,6 +256,8 @@ export function topicOf(q: string): Topic | null {
   return TOPIC_RULES.find(([, re]) => re.test(q))?.[0] ?? null;
 }
 
+// A question about the content of the clarification questions or the meeting, not only its date
+const ASK_CONTENT = /כדאי|אילו\s+שאלות|איזה\s+שאלות|מה\s+(?:לשאול|נשאל)|נסח|הצע|סכם|סיכום|בעי|סיכו[ןנ]|למה|מדוע|הסבר/;
 // One kind of date, other than submission (which keeps its own rule)
 const TIME_WORDS = /מתי|מועד|תאריך|דד\s?ליין|אחרון|אחרונה|עד\s+איזה|באיזה\s+(?:יום|תאריך)|כמה\s+זמן|נשאר\s+עד|נותר\s+עד/;
 export function deadlineTypeOf(q: string): DeadlineType | null {
@@ -444,7 +448,12 @@ export function routeQuestion(input: RouteInput): Route {
 
   // Questions that need the AI, when it is on. The tender is settled here, so no model call is
   // spent on it.
-  if (ai && AI_PATTERN.test(q)) {
+  // "When is the clarification deadline?" is a date, answered directly even when the AI is on;
+  // what to ask in the clarification questions still goes to the AI
+  // Tasks and who handles them ("מי מטפל בערבות?", "אילו משימות חשובות פתוחות?") stay direct too
+  const whenOnly = Boolean(deadlineTypeOf(q)) && !ASK_CONTENT.test(q);
+  const tasksOnly = (TASK.test(q) || WHO.test(q)) && !ASK_CONTENT.test(q);
+  if (ai && AI_PATTERN.test(q) && !whenOnly && !tasksOnly) {
     if (tenderId) return { kind: "ai", tenderIds: [tenderId] };
     const active = input.tenders.filter((t) => ACTIVE_STATUSES.includes(t.status));
     const scope = ALL_STATUSES.test(q) ? input.tenders : active;
