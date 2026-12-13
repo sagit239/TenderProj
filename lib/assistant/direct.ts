@@ -52,6 +52,42 @@ function lines(items: string[]) {
   return shown.join("\n") + (more > 0 ? `\nועוד ${more} שלא מוצגות כאן.` : "");
 }
 
+// ---- The words of the question in stored texts (ADR-45) ----
+// A word as asked, without glued prefix letters, and without a plural ending ("ערבויות" → "ערבו")
+// Final letters as regular ones, so "תקנים" finds "תקן"
+const FINALS: Record<string, string> = { "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ" };
+const plain = (s: string) => s.replace(/[ךםןףץ]/g, (c) => FINALS[c]).toLowerCase();
+function stems(word: string): string[] {
+  word = plain(word);
+  const out = [word];
+  const pre = word.match(/^[ובכלמשה]{1,2}(.{3,})$/);
+  if (pre) out.push(pre[1]);
+  const one = word.match(/^[ובכלמשה](.{3,})$/);
+  if (one) out.push(one[1]);
+  for (const w of [...out]) {
+    // Endings, after the final letters were made regular ("ים" is now "ימ"); "הדרכה" / "הדרכת"
+    const end = w.match(/^(.{4,}?)יות$/) ?? w.match(/^(.{3,}?)(?:ימ|ות)$/) ?? w.match(/^(.{4,})[הת]$/);
+    if (end) out.push(end[1]);
+  }
+  return [...new Set(out)];
+}
+// The asked words that appear in the text
+const wordsIn = (text: string, words: string[]) => {
+  const t = plain(text);
+  return words.filter((w) => stems(w).some((v) => t.includes(v)));
+};
+const quoteWords = (words: string[]) => words.map((w) => `"${w}"`).join(", ");
+
+// Only the rows that mention the most asked words; all rows when none mentions any
+function byWords<T>(rows: T[], text: (r: T) => string, words: string[] | undefined): { rows: T[]; matched: string[] } {
+  if (!words?.length || !rows.length) return { rows, matched: [] };
+  const scored = rows.map((r) => ({ r, hit: wordsIn(text(r), words) }));
+  const best = Math.max(...scored.map((x) => x.hit.length));
+  if (!best) return { rows, matched: [] };
+  const kept = scored.filter((x) => x.hit.length === best);
+  return { rows: kept.map((x) => x.r), matched: [...new Set(kept.flatMap((x) => x.hit))] };
+}
+
 const tenderLink = (t: Tender, tab?: string, label = t.name): AnswerSource => ({
   label,
   href: tenderHref(t.id, listForStatus(t.status), tab),
@@ -116,6 +152,7 @@ async function tasksAnswer(db: SupabaseClient, data: DirectData, intent: Extract
     rows = (found ?? []) as TaskRow[];
   }
   if (member) rows = rows.filter((t) => t.task_assignees.some((a) => a.team_member_id === member.id));
+  if (intent.unassigned) rows = rows.filter((t) => !t.task_assignees.length);
   if (intent.state === "overdue") rows = rows.filter((t) => isOverdue(t, now));
   if (intent.state === "open") rows = rows.filter((t) => !t.is_done);
   if (intent.state === "done") rows = rows.filter((t) => t.is_done);
@@ -123,21 +160,27 @@ async function tasksAnswer(db: SupabaseClient, data: DirectData, intent: Extract
     const period = intent.period;
     rows = rows.filter((t) => !t.is_done && inPeriod(t.due_at, period, now));
   }
+  // "מי מטפל בערבות?": the tasks that mention the asked words, when any does
+  const picked = byWords(rows, (t) => t.title, intent.words);
+  const missed = intent.words?.length && !picked.matched.length ? `לא נמצאה משימה שמזכירה ${quoteWords(intent.words)}. ` : "";
+  rows = picked.rows;
 
   // The description, in plural ("נמצאו 3 משימות פתוחות...") or singular ("נמצאה משימה אחת פתוחה...")
   const describe = (one: boolean) =>
     [
       STATE_WORDS[intent.state][one ? 1 : 0],
+      picked.matched.length ? `${one ? "שמזכירה" : "שמזכירות"} ${quoteWords(picked.matched)}` : "",
       member ? `${one ? "שמשויכת" : "שמשויכות"} ל${member.name}` : "",
+      intent.unassigned ? "ללא אחראי" : "",
       intent.period ? `עם מועד ${intent.period.label}` : "",
       scopeText(single, intent.allStatuses),
     ]
       .filter(Boolean)
       .join(" ");
 
-  if (!rows.length) return { reply: `לא נמצאו משימות ${describe(false)}.`, sources: single ? [tenderLink(single, "tasks", `${single.name} · משימות`)] : [] };
+  if (!rows.length) return { reply: `${missed}לא נמצאו משימות ${describe(false)}.`, sources: single ? [tenderLink(single, "tasks", `${single.name} · משימות`)] : [] };
 
-  const head = rows.length === 1 ? `נמצאה משימה אחת ${describe(true)}:` : `נמצאו ${rows.length} משימות ${describe(false)}:`;
+  const head = missed + (rows.length === 1 ? `נמצאה משימה אחת ${describe(true)}:` : `נמצאו ${rows.length} משימות ${describe(false)}:`);
   const items = rows.map((t) => {
     const who = t.task_assignees.map((a) => names.get(a.team_member_id)).filter(Boolean);
     const state = t.is_done ? "הושלמה" : isOverdue(t, now) ? "באיחור" : "פתוחה";
@@ -280,7 +323,9 @@ function datedAnswer(rows: DeadlineRow[], dtype: DeadlineType, single: Tender | 
 // and suggested clarification question. Nothing is concluded or summed up. A requirement is shown
 // for a category only when its text names it (for example "ערבות" for guarantees).
 const TOPIC_PLACES: Record<Topic, { label: string; categories: IssueCategory[] | null; words: RegExp | null }> = {
-  threshold: { label: "תנאי סף", categories: ["threshold"], words: /תנאי\s*ה?סף|(?:^|\s)סף/ },
+  // The analysis lists the main threshold conditions inside the requirements summary, without a
+  // mark; the requirements shown here are those whose text names a typical kind (ADR-45)
+  threshold: { label: "תנאי סף", categories: ["threshold"], words: /תנאי\s*ה?סף|(?:^|\s)סף|ניסיון|נסיון|מחזור|רישיון|רשיון|רישוי|הסמכ|אישור\s+אמ|אמ"ר|אמ״ר|ISO|תקן|ת"י|ת״י|רשום\s+ב|רישום\s+ב|ותק|עוסק\s+מורשה/i },
   guarantees: { label: "ערבויות", categories: ["guarantees"], words: /ערבו/ },
   insurance: { label: "ביטוח", categories: ["insurance"], words: /ביטוח/ },
   penalties: { label: "קנסות ופיצויים", categories: ["penalties"], words: /קנס|פיצוי/ },
@@ -331,10 +376,19 @@ async function contentAnswer(db: SupabaseClient, data: DirectData, intent: Extra
   ]);
   if (reqs.error || issues.error || analyzed.error) throw new Error("Could not load the analysis");
 
-  const reqRows = wantReqs ? ((reqs.data ?? []) as ReqRow[]).filter((r) => place.words!.test(r.text)) : [];
+  let reqRows = wantReqs ? ((reqs.data ?? []) as ReqRow[]).filter((r) => place.words!.test(r.text)) : [];
   let issueRows = (issues.data ?? []) as IssueRow[];
   if (place.categories) issueRows = issueRows.filter((i) => place.categories!.includes(i.category));
   if (intent.topic === "questions") issueRows = issueRows.filter((i) => i.suggested_question?.trim());
+  // "מה המחזור הכספי הנדרש?": only the items that mention the asked words, when any does
+  let matched: string[] = [];
+  if (single && (intent.topic === "requirements" || intent.topic === "issues")) {
+    const r = byWords(reqRows, (x) => x.text, intent.words);
+    const i = byWords(issueRows, (x) => `${x.title} ${x.explanation}`, intent.words);
+    reqRows = r.rows;
+    issueRows = i.rows;
+    matched = [...new Set([...r.matched, ...i.matched])];
+  }
 
   const tab = intent.topic === "requirements" ? "summary" : "issues";
   const tabLabel = tab === "summary" ? "סיכום דרישות" : "סעיפים בעייתיים";
@@ -362,7 +416,13 @@ async function contentAnswer(db: SupabaseClient, data: DirectData, intent: Extra
       const d = (due ?? [])[0] as { due_at: string; has_time: boolean } | undefined;
       if (d) out.push(`המועד האחרון להגשת שאלות הבהרה: ${formatDue(d.due_at, d.has_time)}.`);
     } else {
-      out.push(`${place.label} ב${single.name}:`);
+      out.push(
+        matched.length
+          ? `${place.label} ב${single.name} שמזכירים ${quoteWords(matched)}:`
+          : intent.topic === "threshold" && reqRows.length
+            ? `${place.label} ב${single.name}. מסיכום הדרישות מוצגות הדרישות שמזכירות תנאי סף, ניסיון, מחזור, רישיונות, אישורים או תקנים:`
+            : `${place.label} ב${single.name}:`,
+      );
       if (reqRows.length) {
         if (issueRows.length) out.push("מתוך סיכום הדרישות:");
         out.push(...reqRows.map((r) => `• ${r.text}${refText(r.source_refs)}`));
@@ -405,19 +465,52 @@ async function contentAnswer(db: SupabaseClient, data: DirectData, intent: Extra
   return { reply: `${place.label} ${scope}:\n${lines(rows.map((r) => r.line))}`, sources: linked };
 }
 
-// The AI path is off and the question was not understood (ADR-45): the fixed reply, and the
-// tabs of the tender when one is known. Nothing is read beyond the directory.
-export function unknownAnswer(data: DirectData, tenderId: string | null): DirectAnswer {
+// The AI path is off and no rule matched (ADR-45). With a tender and content words ("צריך תו
+// תקן?"), the words are looked up in its stored analysis: the items that mention them, or a plain
+// "not found in the analysis". Otherwise the "not understood" reply, with the tender's tabs.
+export async function unknownAnswer(db: SupabaseClient, data: DirectData, tenderId: string | null, words: string[]): Promise<DirectAnswer> {
   const t = tenderId ? data.tenders.find((x) => x.id === tenderId) : undefined;
   if (!t) return { reply: NO_AI_REPLY, sources: [] };
+  const tabs = [
+    tenderLink(t, "summary", "סיכום דרישות"),
+    tenderLink(t, "timeline", "לוח זמנים"),
+    tenderLink(t, "tasks", "משימות"),
+    tenderLink(t, "issues", "סעיפים בעייתיים"),
+  ];
+  if (!words.length) return { reply: `${NO_AI_REPLY}\nהמידע על ${t.name} נמצא גם בלשוניות של מסך המכרז:`, sources: tabs };
+
+  const [reqs, issues, tasks, deadlines] = await Promise.all([
+    db.from("requirements").select("id, text, source_refs").eq("tender_id", t.id).order("sort_order"),
+    db.from("issues").select("id, title, explanation, source_refs").eq("tender_id", t.id).order("sort_order"),
+    db.from("tasks").select("id, title").eq("tender_id", t.id).order("sort_order"),
+    db.from("deadlines").select("id, title, due_at, has_time").eq("tender_id", t.id).order("due_at"),
+  ]);
+  if (reqs.error || issues.error || tasks.error || deadlines.error) throw new Error("Could not load the analysis");
+  type Hit = { id: string; tab: string; kind: string; text: string; refs: SourceRef[] | null };
+  const all: Hit[] = [
+    ...((reqs.data ?? []) as { id: string; text: string; source_refs: SourceRef[] | null }[]).map((x) => ({ id: x.id, tab: "summary", kind: "דרישה", text: x.text, refs: x.source_refs })),
+    ...((issues.data ?? []) as { id: string; title: string; explanation: string; source_refs: SourceRef[] | null }[]).map((x) => ({
+      id: x.id, tab: "issues", kind: "סעיף בעייתי", text: `${x.title}${x.explanation ? ` — ${x.explanation}` : ""}`, refs: x.source_refs,
+    })),
+    ...((tasks.data ?? []) as { id: string; title: string }[]).map((x) => ({ id: x.id, tab: "tasks", kind: "משימה", text: x.title, refs: null })),
+    ...((deadlines.data ?? []) as { id: string; title: string; due_at: string; has_time: boolean }[]).map((x) => ({
+      id: x.id, tab: "timeline", kind: "מועד", text: `${x.title} — ${formatDue(x.due_at, x.has_time)}`, refs: null,
+    })),
+  ];
+  const found = byWords(all, (x) => x.text, words);
+  if (!found.matched.length) {
+    return {
+      reply: `בניתוח השמור של ${t.name} לא מצאתי פריטים שמזכירים ${quoteWords(words)}. אם התכוונת לשאלה אחרת, אפשר לשאול על תנאי סף, דרישות, סעיפים בעייתיים, מועדים או משימות.`,
+      sources: tabs,
+    };
+  }
+  const items = found.rows.map((x) => `• [${x.kind}] ${x.text}${refText(x.refs)}`);
   return {
-    reply: `${NO_AI_REPLY}\nהמידע על ${t.name} נמצא גם בלשוניות של מסך המכרז:`,
-    sources: [
-      tenderLink(t, "summary", "סיכום דרישות"),
-      tenderLink(t, "timeline", "לוח זמנים"),
-      tenderLink(t, "tasks", "משימות"),
-      tenderLink(t, "issues", "סעיפים בעייתיים"),
-    ],
+    reply: `בניתוח השמור של ${t.name} מצאתי פריטים שמזכירים ${quoteWords(found.matched)}:\n${lines(items)}`,
+    sources: found.rows.slice(0, MAX_LINKS).map((x) => ({
+      label: x.refs?.length ? formatSourceRef(x.refs[0]) : `${t.name} · ${x.kind}`,
+      href: `${tenderHref(t.id, listForStatus(t.status), x.tab)}#item-${x.id}`,
+    })),
   };
 }
 

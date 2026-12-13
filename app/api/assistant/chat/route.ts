@@ -117,7 +117,7 @@ export async function POST(request: Request) {
         route.kind === "clarify"
           ? { reply: route.reply, sources: [] }
           : route.kind === "unknown"
-            ? unknownAnswer(data, route.tenderId)
+            ? await unknownAnswer(supabase, data, route.tenderId, route.words)
             : await answerDirect(supabase, data, route.intent, now);
       const kind = route.kind === "direct" ? route.intent.kind : route.kind;
       console.log(`[assistant] chat: direct ${kind} in ${Date.now() - started}ms`);

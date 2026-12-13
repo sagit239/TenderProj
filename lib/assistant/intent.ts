@@ -31,6 +31,10 @@ export type DirectIntent =
       state: TaskState;
       period: Period | null;
       allStatuses: boolean;
+      // "מי מטפל בערבות?": only the tasks whose title has these words, when any has
+      words?: string[];
+      // only the tasks with no one assigned
+      unassigned?: boolean;
     }
   | { kind: "status"; tenderId: string | null }
   | { kind: "submission"; tenderId: string }
@@ -45,7 +49,8 @@ export type DirectIntent =
     }
   | { kind: "tenders"; statuses: TenderStatus[] | null; label: string }
   // The stored analysis of a tender, read without AI (ADR-45). tenderId null: across tenders.
-  | { kind: "content"; tenderId: string | null; topic: Topic; allStatuses: boolean };
+  // words: the content words of the question ("מחזור"), to show only the matching items when any match
+  | { kind: "content"; tenderId: string | null; topic: Topic; allStatuses: boolean; words?: string[] };
 
 // What a follow-up question may take over from the previous direct answer. Sent back by the
 // browser as is; every id is checked against the directory before it is used.
@@ -64,7 +69,8 @@ export type Route =
   // followUp: what was asked, so that the answer ("שיבא", a number) continues the same question
   | { kind: "clarify"; reply: string; followUp?: FollowUp | null }
   // AI path off and no rule matched: "not understood", which is not "no such data" (ADR-45)
-  | { kind: "unknown"; tenderId: string | null }
+  // words: searched in the stored analysis of the tender before saying "not understood"
+  | { kind: "unknown"; tenderId: string | null; words: string[] }
   // tenderIds: the tenders whose analysis the app sends along (one model call); null: the
   // question covers many tenders, so the model uses the tools
   | { kind: "ai"; tenderIds: string[] | null };
@@ -126,6 +132,9 @@ function sameWord(a: string, b: string) {
 // The items whose names share the most words with the question. Several with the same score:
 // ambiguous. A score of zero: nothing named.
 function bestMatches<T extends { id: string; name: string }>(words: string[], items: T[]): T[] {
+  return scoredMatches(words, items).items;
+}
+function scoredMatches<T extends { id: string; name: string }>(words: string[], items: T[]): { items: T[]; score: number } {
   const asked = words.filter((w) => !STOP.has(w)).flatMap(variants);
   let best: T[] = [];
   let bestScore = 0;
@@ -140,7 +149,7 @@ function bestMatches<T extends { id: string; name: string }>(words: string[], it
       best.push(item);
     }
   }
-  return best;
+  return { items: best, score: bestScore };
 }
 
 // ---- Tender numbers (ADR-44, ADR-45) ----
@@ -190,12 +199,16 @@ const AI_PATTERN = new RegExp(
 
 const TASK = /משימ|מטל/;
 // "מה עוד צריך לעשות?": open tasks
-const TODO = /מה\s+(?:עוד\s+)?(?:צריך|נשאר|נותר)\s+(?:עוד\s+)?(?:להכין|לעשות|לבצע|לטפל)/;
+const TODO = /מה\s+(?:עוד\s+)?(?:צריך|נשאר|נותר)\s+(?:עוד\s+)?(?:להכין|לעשות|לבצע|לטפל)|מה\s+(?:ש)?חסר|מה\s+עוד\s+לא|מצב\s+ה?הכנות|איפה\s+אנחנו\s+עומדים|מה\s+(?:ה?)?(?:התקדמות|מצב\s+ה?עבודה)/;
+// "מי מטפל בערבות?": the tasks, with who is assigned
+// "משימות שלא שויכו": tasks with no one assigned
+const UNASSIGNED = /לא\s+(?:שויכ|משויכ|הוקצ|מוקצ)|(?:בלי|ללא|אין\s+להן|אין\s+לה)\s+אחראי|לא\s+מטופל|אף\s+אחד\s+לא/;
+const WHO = /מי\s+(?:מטפל|מטפלת|אחראי|אחראית|עושה|מכין|מכינה|אמור|אמורה|צריך|צריכה|מבצע|מבצעת)/;
 const ASSIGNED = /משויכ|באחריות|מוטל/;
-const SUBMISSION = /מועד\s+ה?הגשה|תאריך\s+ה?הגשה|מתי\s+(?:ה?הגשה|מגישים|להגיש|צריך\s+להגיש|אפשר\s+להגיש)|עד\s+מתי\s+(?:אפשר\s+|צריך\s+)?להגיש|דד\s?ליין\s+ה?הגשה|(?:^|\s)ה?הגשות(?:\s|$)/;
+const SUBMISSION = /מועדי?\s+ה?הגשה|(?:הכי\s+)?דחוף|ה?קרוב\s+ביותר|ה?הבא\s+להגשה|תאריך\s+ה?הגשה|מתי\s+(?:ה?הגשה|מגישים|להגיש|צריך\s+להגיש|אפשר\s+להגיש)|עד\s+מתי\s+(?:אפשר\s+|צריך\s+)?להגיש|דד\s?ליין\s+ה?הגשה|(?:^|\s)ה?הגשות(?:\s|$)|(?:^|\s)(?:מגישים|נגיש|להגיש)\s+(?:ה?שבוע|ה?חודש|מחר|היום|בשבוע|בחודש)/;
 const DEADLINES = /מועדים|לוח\s+ה?זמנים|דד\s?ליינ|תאריכים|מה\s+קורה|אירועים/;
 const STATUS = /סטטוס|באיזה\s+שלב|מה\s+ה?מצב\s+(?:של\s+)?ה?מכרז|מצב\s+ה?מכרזים/;
-const TENDER_LIST = /(?:אילו|איזה|כמה|רשימת|הצג|הראה|תראה|תציג)\s+(?:\S+\s+)?מכרזים|מכרזים\s+(?:ש|נמצאים|עומדים)/;
+const TENDER_LIST = /(?:אילו|איזה|כמה|רשימת|רשימה|הצג|הראה|תראה|תציג)\s+(?:\S+\s+){0,3}ה?מכרזים|מכרזים\s+(?:ש|נמצאים|עומדים)|^ה?מכרזים$/;
 const ALL = /כל\s+ה?מכרזים|כלל\s+ה?מכרזים|בכל\s+ה|בסך\s+הכל|בכלל/;
 // A content question about several tenders ("אילו ערבויות יש במכרזים?")
 const MANY = /(?:^|\s)[בלשו]?ה?מכרזים(?:\s|$)/;
@@ -221,10 +234,10 @@ const TOPIC_RULES: [Topic, RegExp][] = [
   ["penalties", /קנס|פיצוי\S*\s+מוסכ|פיצויים/],
   ["liability", /שיפוי|(?<!ב)אחריות/],
   ["payment_terms", /תשלומ|תשלום|שוטף|הצמד|קיזוז|משלמים|ישלמו/],
-  ["threshold", /תנאי\s*ה?סף|(?:^|\s)[וה]?ה?סף(?:\s|$)|כשירות|תנאים\s+מקדמיים|זכא\S*\s+להגיש|מי\s+(?:יכול|רשאי)\s+להגיש|לעמוד\s+ב?תנאי|עומדים\s+ב?תנאי|מותר\s+לנו\s+להגיש|אפשר\s+לגשת/],
+  ["threshold", /תנאי\s*ה?סף|להשתתף|השתתפות|להגיש\s+הצעה|לגשת\s+ל?מכרז|(?:^|\s)[וה]?ה?סף(?:\s|$)|כשירות|תנאים\s+מקדמיים|זכא\S*\s+להגיש|מי\s+(?:יכול|רשאי)\s+להגיש|לעמוד\s+ב?תנאי|עומדים\s+ב?תנאי|מותר\s+לנו\s+להגיש|אפשר\s+לגשת/],
   ["questions", /שאל\S*\s+(?:ה?הבהר|למזמין|ששולחים|לשלוח)|הבהרות|מה\s+(?:כדאי|אפשר|צריך|נשאל|נרצה)\s+(?:ל)?שאול|מה\s+לשאול|שאלות\s+מוצעות/],
   ["issues", /בעיית|בעיות|בעיה|סיכו[ןנ]|סכנ|לשים\s+לב|תשומת\s+לב|מלכוד|חריג|מסוכן|נקודות\s+(?:חשובות|קריטיות|רגישות|תורפה)|דגל|מה\s+מדאיג|מה\s+הבעי/],
-  ["requirements", /דריש|נדרש|דורש|מבקשים|לספק|לצרף|מצורפ|מסמכ|מה\s+צריך\s+להגיש|סיכום|תקציר|תמצ|על\s+מה\s+ה?מכרז|במה\s+מדובר|ה?מכרז\s+כולל|כולל\s+ה?מכרז|היקף|תקופת|מפרט|כמויות|פריטים|תנאים|מה\s+(?:יש\s+)?ב?מכרז\s+(?:הזה|הזאת)?$/],
+  ["requirements", /דריש|נדרש|דורש|מבקשים|לספק|לצרף|מצורפ|מסמכ|מה\s+צריך\s+להגיש|סיכום|תקציר|תמצ|על\s+מה\s+ה?מכרז|במה\s+מדובר|ה?מכרז\s+כולל|כולל\s+ה?מכרז|היקף|תקופת|משך\s+ה|כמה\s+זמן\s+ה?(?:חוזה|התקשרות|הסכם)|אורך\s+ה?(?:חוזה|התקשרות)|מפרט|כמויות|פריטים|תנאים|מה\s+(?:יש\s+)?ב?מכרז\s+(?:הזה|הזאת)?$/],
 ];
 export function topicOf(q: string): Topic | null {
   return TOPIC_RULES.find(([, re]) => re.test(q))?.[0] ?? null;
@@ -292,6 +305,34 @@ export const NO_AI_REPLY =
   "• סטטוסים: מה הסטטוס של מכרז, ואילו מכרזים בהכנה\n" +
   "אפשר לציין מכרז לפי השם או המספר שלו. שאלות שדורשות שיקול דעת (למשל \"האם כדאי לגשת\") העוזר לא עונה.";
 
+// Small talk and judgment, with the AI path off: a fitting reply instead of "not understood"
+const GREETING = /^(?:שלום|היי|הי|אהלן|בוקר\s+טוב|ערב\s+טוב|צהריים\s+טובים)(?:\s|$)/;
+const HELP = /מה\s+אתה\s+(?:יודע|יכול)|במה\s+(?:אתה\s+)?(?:יכול|יודע)|איך\s+(?:אתה\s+)?עובד|(?:^|\s)עזרה(?:\s|$)|מה\s+(?:אפשר|אני\s+יכול|אני\s+יכולה)\s+לשאול/;
+const THANKS = /^(?:תודה|תודה\s+רבה|מעולה|יופי|אחלה|סבבה|מצוין|נהדר|הבנתי|אוקיי|אוקי|בסדר)(?:\s|$)/;
+const JUDGMENT = /כדאי\s+(?:לנו\s+)?(?:לגשת|להגיש|להשתתף)|האם\s+(?:לגשת|להגיש|להשתתף)|דעתך|(?:אתה\s+)?ממליץ|תמליץ|המלצ|(?:^|\s)למה(?:\s|$)|מדוע|השווה|השוואה|הבדל|סיכוי|נזכה|לזכות/;
+export const HELP_REPLY =
+  "אני עונה מהנתונים שכבר שמורים במערכת, בלי AI. אפשר לשאול, למשל:\n" +
+  "• תוכן המכרז: מה תנאי הסף, מה הדרישות, אילו סעיפים בעייתיים, אילו ערבויות, אילו שאלות הבהרה כדאי לשלוח\n" +
+  "• מועדים: מתי מועד ההגשה, מתי שאלות ההבהרה או מפגש המציעים, ואילו מועדים יש השבוע\n" +
+  "• משימות: אילו משימות פתוחות או באיחור, מה חסר, ומי מטפל במשימה מסוימת\n" +
+  "• סטטוסים: מה הסטטוס של מכרז, ואילו מכרזים בהכנה\n" +
+  "אפשר לציין מכרז לפי השם או המספר שלו, או לשאול מתוך מסך המכרז.";
+const THANKS_REPLY = "בשמחה. אפשר להמשיך לשאול.";
+export const JUDGMENT_REPLY =
+  "זו שאלה שדורשת שיקול דעת, ואני עונה רק ממה שכבר שמור במערכת, בלי להסיק מסקנות. מה שיכול לעזור בהחלטה: תנאי הסף, הסעיפים הבעייתיים, הערבויות, ושאלות ההבהרה המוצעות של המכרז.";
+
+// Words that ask, not what is asked about: left out when the question's words are searched
+const GENERIC = new Set([
+  ...STOP, "האם", "צריך", "צריכים", "צריכה", "אנחנו", "לנו", "אותנו", "שלנו", "אצלנו", "דרישת", "דרישה", "דרישות",
+  "הדרישות", "נדרש", "הנדרש", "נדרשת", "הנדרשת", "נדרשים", "דורשים", "תן", "תני", "תראה", "תראי", "בבקשה", "כתוב",
+  "אומר", "לגבי", "משהו", "המכרז", "במכרז", "למכרז", "הזה", "הזאת", "שם", "פה", "כאן", "איפה", "מתי", "כמה", "יש",
+  "אפשר", "לדעת", "רוצה", "רוצים", "מעניין", "ספר", "תספר", "הסבר", "מידע", "פרטים", "בנושא", "נושא", "קשור", "שקשור",
+]);
+// The content words of a question: what to look for in the stored texts
+export function keywordsOf(q: string): string[] {
+  return [...new Set(q.split(" ").filter((w) => w.length >= 3 && !GENERIC.has(w) && !/^\d/.test(w)))];
+}
+
 const WHICH_TENDER = "על איזה מכרז? אפשר לכתוב את השם או את המספר שלו, או לשאול מתוך מסך המכרז.";
 
 // What the question asks, without its tender: kept when the user is asked which tender is meant,
@@ -323,7 +364,12 @@ export function routeQuestion(input: RouteInput): Route {
   // Which tender: by number, else named in the question, else "this tender" or the page, else none
   const allAsked = ALL.test(q);
   const byNumber = numberMatches(input.question, input.tenders);
-  const tenderMatches = byNumber.matches.length ? byNumber.matches : bestMatches(words, input.tenders);
+  const named0 = scoredMatches(words, input.tenders);
+  // One shared word ("ניסיון" in "יש דרישת ניסיון?") does not move a question away from the tender
+  // of the screen or of the conversation; a number, "מכרז X", a follow-up word or more words do
+  const context = (input.pageTenderId && tenderIds.has(input.pageTenderId)) || (previous?.tenderId && tenderIds.has(previous.tenderId));
+  const weak = named0.score === 1 && context && !follow && !/(?:^|\s)[בלשו]?ה?מכרז(?:\s|$)/.test(q);
+  const tenderMatches = byNumber.matches.length ? byNumber.matches : weak ? [] : named0.items;
   const named = q.match(NAMED_TENDER);
   let tenderId: string | null = null;
   let tenderNamed = false;
@@ -367,7 +413,8 @@ export function routeQuestion(input: RouteInput): Route {
   if (memberMatches.length > 1) {
     return { kind: "clarify", reply: `נמצאו כמה אנשי צוות מתאימים. למי התכוונת?\n${listNames(memberMatches)}` };
   }
-  if (!memberId && (ASSIGNED.test(q) || TASKS_OF_PERSON.test(q))) {
+  const unassigned = UNASSIGNED.test(q);
+  if (!memberId && !unassigned && (ASSIGNED.test(q) || TASKS_OF_PERSON.test(q))) {
     const person = (q.match(NAMED_PERSON)?.[1] ?? q.match(TASKS_OF_PERSON)?.[1])?.replace(/^ל-?/, "").replace(/[?!.,]+$/, "");
     if (person && !NOT_A_NAME.has(person) && !NOT_A_NAME.has(person.split(" ")[0]) && !readState(person) && !readPeriod(person) && !/^(?:כולם|היום|מחר|השבוע|החודש)$/.test(person)) {
       return { kind: "clarify", reply: `לא נמצא איש צוות בשם ${quote(person)}. אפשר לבדוק את השם ברשימת אנשי הצוות.` };
@@ -385,8 +432,9 @@ export function routeQuestion(input: RouteInput): Route {
     tenderId = previous.tenderId;
   }
 
+  const kw = keywordsOf(q);
   const content = (t: Topic, id: string | null): Route => {
-    if (id) return { kind: "direct", intent: { kind: "content", tenderId: id, topic: t, allStatuses } };
+    if (id) return { kind: "direct", intent: { kind: "content", tenderId: id, topic: t, allStatuses, ...(kw.length ? { words: kw } : {}) } };
     // Across tenders: the issues of a category, not the requirements summaries (too long)
     if ((allAsked || MANY.test(q)) && t !== "requirements") {
       return { kind: "direct", intent: { kind: "content", tenderId: null, topic: t, allStatuses } };
@@ -406,16 +454,22 @@ export function routeQuestion(input: RouteInput): Route {
     }
     return { kind: "direct", intent: { kind: "submission", tenderId } };
   }
-  if (TASK.test(q) || TODO.test(q) || ASSIGNED.test(q) || (follow?.kind === "tasks" && (state || memberId || tenderNamed || period))) {
+  const who = WHO.test(q) && !memberId;
+  // "משימות דחופות": open tasks due within a week
+  const urgent = /דחופ|בהקדם/.test(q) && !period ? { days: 7, label: "בשבוע הקרוב" } : null;
+  if (TASK.test(q) || TODO.test(q) || ASSIGNED.test(q) || who || unassigned || (follow?.kind === "tasks" && (state || memberId || tenderNamed || period))) {
+    const taskWords = who ? keywordsOf(q).filter((w) => !/^(?:מטפל|מטפלת|אחראי|אחראית|עושה|מכין|מכינה|אמור|אמורה|מבצע|מבצעת|המשימה|משימה|המשימות|משימות)$/.test(w)) : [];
     return {
       kind: "direct",
       intent: {
         kind: "tasks",
         tenderId,
         memberId,
-        state: state ?? (TODO.test(q) || period ? "open" : follow?.kind === "tasks" ? (follow.state ?? "all") : "all"),
-        period,
+        state: state ?? (TODO.test(q) || period || urgent ? "open" : follow?.kind === "tasks" ? (follow.state ?? "all") : "all"),
+        period: period ?? urgent,
         allStatuses,
+        ...(taskWords.length ? { words: taskWords } : {}),
+        ...(unassigned ? { unassigned: true } : {}),
       },
     };
   }
@@ -432,6 +486,12 @@ export function routeQuestion(input: RouteInput): Route {
   // A follow-up ("ובמכרז שיבא?"), or the answer to "which tender?" ("שיבא", a number): the
   // previous question again, for the tender now named
   const cont = follow && (tenderNamed || memberId || state) ? follow : tenderNamed && previous ? previous : null;
+  // "ובאיזו שעה?" after a date: the same date again (the answer has the time)
+  if (follow && (follow.kind === "deadlines" || follow.kind === "submission") && /שעה|תאריך|מתי|יום|איפה/.test(q)) {
+    const t = follow.topic;
+    if (follow.kind === "submission" && tenderId) return { kind: "direct", intent: { kind: "submission", tenderId } };
+    if (t && (DTYPES as string[]).includes(t)) return dated(t as DeadlineType, tenderId);
+  }
   if (cont) {
     const t = cont.topic;
     if (cont.kind === "status") return { kind: "direct", intent: { kind: "status", tenderId } };
@@ -445,7 +505,12 @@ export function routeQuestion(input: RouteInput): Route {
 
   // Anything else: the AI when it is on, with the data of the tender when one is settled.
   // Without it: "not understood", with links to the tender when there is one.
-  if (!ai) return { kind: "unknown", tenderId };
+  if (!ai) {
+    if (JUDGMENT.test(q)) return { kind: "clarify", reply: JUDGMENT_REPLY };
+    if (HELP.test(q) || (GREETING.test(q) && kw.length <= 1)) return { kind: "clarify", reply: HELP_REPLY };
+    if (THANKS.test(q)) return { kind: "clarify", reply: THANKS_REPLY };
+    return { kind: "unknown", tenderId, words: kw };
+  }
   if (tenderId) return { kind: "ai", tenderIds: [tenderId] };
   return { kind: "ai", tenderIds: null };
 }

@@ -186,8 +186,58 @@ ok("readFollowUp drops an unknown topic", readFollowUp({ kind: "content", topic:
   ok("not understood → unknown, never AI", r.kind === "unknown" && r.tenderId === null, r);
 }
 {
+  const r = ask("ספר לי בדיחה", { page: FIRE });
+  ok("not understood on a tender page → unknown with that tender and its words", r.kind === "unknown" && r.tenderId === FIRE && r.words.includes("בדיחה"), r);
+}
+{
   const r = ask("מה דעתך?", { page: FIRE });
-  ok("not understood on a tender page → unknown with that tender", r.kind === "unknown" && r.tenderId === FIRE, r);
+  ok("opinion → the judgment reply", r.kind === "clarify" && /שיקול דעת/.test(r.reply), r);
+}
+
+// ---- Found in free-form testing (13.12) ----
+{
+  const r = ask("יש דרישת ניסיון?", { page: SHEBA });
+  // "ניסיון" is no tender's name here; the rule is checked with a tender whose name has the word
+  ok("experience question → requirements of the page tender", content(r, "requirements", SHEBA), r);
+  const withNameWord = routeQuestion({ question: "יש דרישת ניסיון?", tenders: [...tenders, { id: HIDDEN, name: "בדיקה – כישלון וניסיון חוזר", status: "preparing", tender_number: null }], members, pageTenderId: SHEBA, followUp: null, aiEnabled: false });
+  ok("one shared name word does not override the page tender", content(withNameWord, "requirements", SHEBA), withNameWord);
+  const i = intent(r);
+  ok("…and carries the word to filter by", i?.kind === "content" && (i.words ?? []).includes("ניסיון"), i);
+}
+{
+  const r = intent(ask("תראה לי את כל המכרזים"));
+  ok("'show me all the tenders' → tender list", r?.kind === "tenders", r);
+}
+{
+  const r = intent(ask("איזה מכרזים מגישים החודש?"));
+  ok("'which tenders do we submit this month' → submission dates, 30 days", r?.kind === "deadlines" && r.submissionOnly && r.period?.days === 30, r);
+}
+ok("'what do we need to take part' → threshold", content(ask("מה צריך כדי להשתתף?", { page: FIRE }), "threshold", FIRE), ask("מה צריך כדי להשתתף?", { page: FIRE }));
+ok("'how long is the contract' → requirements", content(ask("כמה זמן החוזה?", { page: FIRE }), "requirements", FIRE), ask("כמה זמן החוזה?", { page: FIRE }));
+{
+  const r = intent(ask("מי מטפל בערבות?", { page: FIRE }));
+  ok("'who handles the guarantee' → tasks filtered by the word", r?.kind === "tasks" && r.tenderId === FIRE && (r.words ?? []).some((w) => w.includes("ערבות")), r);
+}
+for (const q of ["מה מצב ההכנות", "תעשה לי רשימה של מה שחסר", "מה עוד לא בוצע?"]) {
+  const r = intent(ask(q, { page: FIRE }));
+  ok(`"${q}" → open tasks`, r?.kind === "tasks" && r.state === "open", r);
+}
+{
+  const r = ask("צריך תו תקן?", { page: FIRE });
+  ok("'need a standard mark?' → searched in the analysis (unknown with words)", r.kind === "unknown" && r.words.includes("תקן"), r);
+}
+{
+  const f = followUpOf(intent(ask("מתי מפגש מציעים", { page: FIRE }))!);
+  const r = ask("ובאיזו שעה?", { page: FIRE, follow: f });
+  ok("'and at what time?' → the same date again", dated(r, "bidders_meeting", FIRE), r);
+}
+for (const [q, re] of [["שלום, מה אתה יודע לעשות?", /אני עונה מהנתונים/], ["תודה", /בשמחה/], ["האם כדאי לגשת?", /שיקול דעת/]] as [string, RegExp][]) {
+  const r = ask(q, { page: FIRE });
+  ok(`"${q}" → fitting reply`, r.kind === "clarify" && re.test(r.reply), r);
+}
+{
+  const r = ask("שלום, מה תנאי הסף?", { page: FIRE });
+  ok("greeting with a question → the question", content(r, "threshold", FIRE), r);
 }
 {
   const r = ask("האם כדאי לגשת?", { page: FIRE });
@@ -209,6 +259,28 @@ ok("readFollowUp drops an unknown topic", readFollowUp({ kind: "content", topic:
   const many = [...onPage.map(([q]) => q), ...dates.map(([q]) => q), "ספר לי בדיחה", "השווה בין המכרזים", "למה כדאי לגשת", "מה כתוב בסעיף 4"];
   const toAi = many.filter((q) => ask(q).kind === "ai" || ask(q, { page: FIRE }).kind === "ai");
   ok("no question is routed to the AI", toAi.length === 0, toAi);
+}
+
+{
+  const r = intent(ask("מה המכרז הכי דחוף?"));
+  ok("'most urgent tender' → coming submission dates", r?.kind === "deadlines" && r.submissionOnly, r);
+}
+{
+  const r = intent(ask("יש משימות שלא שויכו?", { page: FIRE }));
+  ok("'tasks not assigned' → tasks without assignee", r?.kind === "tasks" && r.unassigned === true && r.tenderId === FIRE, r);
+}
+{
+  const r = intent(ask("מה ההבדל בין מועדי ההגשה?", { page: FIRE }));
+  ok("'difference between submission dates' → the submission dates", r?.kind === "submission" && r.tenderId === FIRE, r);
+}
+{
+  const r = intent(ask("אילו תקנים נדרשים?", { page: FIRE }));
+  ok("'which standards' → requirements with the word", r?.kind === "content" && (r.words ?? []).includes("תקנים"), r);
+}
+
+{
+  const r = intent(ask("יש משימות דחופות?"));
+  ok("'urgent tasks' → open tasks due within a week", r?.kind === "tasks" && r.state === "open" && r.period?.days === 7, r);
 }
 
 console.log(`Intent (no AI): ${pass} passed, ${fail} failed`);
