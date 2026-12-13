@@ -55,4 +55,12 @@ ok("tenderIdForAlias none", map.tenderIdForAlias("מרכז רפואי") === null
 ok("normalize", normalizeName("\u200Fמכרז   אלפא ") === "אלפא");
 const empty = new PrivacyMap("k", [], [], []);
 ok("empty map", empty.scrub("שלום רון") === "שלום רון" && empty.restore("x") === "x");
+// ADR-49: a member whose name has an everyday word ("מכרז") does not turn that word into an alias
+{
+  const m = new PrivacyMap("k", [{ id: "x1", name: "רונית מכרז" }], [], []);
+  const s = m.scrub("איזה מכרז הכי מסוכן? ומה רונית עושה? ורונית מכרז?");
+  ok("everyday word in a name is kept", s.startsWith("איזה מכרז הכי"), s);
+  ok("the first name alone still becomes an alias", !/(^|\s)ו?רונית(\s|\?)/.test(s), s);
+  ok("the full name still becomes an alias", !s.includes("רונית מכרז"), s);
+}
 console.log(`A3: ${pass} passed, ${fail} failed`);

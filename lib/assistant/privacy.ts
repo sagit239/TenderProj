@@ -19,6 +19,12 @@ const NOT_WORD = "[\\p{L}\\p{N}]";
 
 type Named = { id: string; name: string };
 
+// Words of the domain that may appear in a team member's name but are never a name by themselves
+const COMMON_WORDS = new Set([
+  "מכרז", "מכרזים", "המכרז", "המכרזים", "דמו", "צוות", "מנהל", "מנהלת", "ראש", "אחראי", "אחראית",
+  "רכש", "משרד", "מחלקה", "מחלקת", "הנהלה", "כספים", "משפטי", "משפטית", "יועץ", "יועצת", "עוזר", "עוזרת",
+]);
+
 const BIDI = /[‎‏‪-‮⁦-⁩]/g;
 
 // Same cleaning as the n8n sub-workflows: no direction marks, single spaces, no leading "מכרז"
@@ -128,7 +134,9 @@ export class PrivacyMap {
     for (const m of members) {
       const alias = this.memberAlias.get(m.id)!;
       for (const part of m.name.trim().split(/\s+/)) {
-        if (tokenCount.get(part) === 1) add(part, alias);
+        // A part that is also an everyday word ("מכרז", "דמו") is not a name on its own: it
+        // would turn that word into an alias in every question (found in Production, ADR-49)
+        if (tokenCount.get(part) === 1 && !COMMON_WORDS.has(normalizeName(part.replace(/[^\p{L}\p{N}]/gu, "")))) add(part, alias);
       }
     }
 

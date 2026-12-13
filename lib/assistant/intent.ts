@@ -201,6 +201,8 @@ const AI_PATTERN = new RegExp(
     "ערבו", "ביטוח", "קנס", "תשלום", "(?<!ב)אחריות", "המלצ", "כדאי", "למה", "מדוע", "הסבר", "נתח", "ניתוח",
     "מפרט", "דוגמ", "ניסיון", "מחזור", "תקן", "חוזה", "הסכם", "חשוב", "שאלות", "השווה", "השוואה", "הבדל", "אפשר להגיש",
     "מסמכ", "צריך להכין", "להכין", "לבדוק", "מה כתוב", "מה אומר",
+    // Judgment across tenders, also when tasks are asked in the same question (ADR-49)
+    "מסוכן", "להתמקד", "עדיף", "לדעתך", "משפטי",
   ].join("|"),
 );
 
@@ -257,7 +259,7 @@ export function topicOf(q: string): Topic | null {
 }
 
 // A question about the content of the clarification questions or the meeting, not only its date
-const ASK_CONTENT = /כדאי|אילו\s+שאלות|איזה\s+שאלות|מה\s+(?:לשאול|נשאל)|נסח|הצע|סכם|סיכום|בעי|סיכו[ןנ]|למה|מדוע|הסבר/;
+const ASK_CONTENT = /הכי|מסוכן|להתמקד|המלצ|עדיף|לדעתך|השווה|כדאי|אילו\s+שאלות|איזה\s+שאלות|מה\s+(?:לשאול|נשאל)|נסח|הצע|סכם|סיכום|בעי|סיכו[ןנ]|למה|מדוע|הסבר/;
 // One kind of date, other than submission (which keeps its own rule)
 const TIME_WORDS = /מתי|מועד|תאריך|דד\s?ליין|אחרון|אחרונה|עד\s+איזה|באיזה\s+(?:יום|תאריך)|כמה\s+זמן|נשאר\s+עד|נותר\s+עד/;
 export function deadlineTypeOf(q: string): DeadlineType | null {

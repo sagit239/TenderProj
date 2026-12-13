@@ -162,7 +162,7 @@ for (const q of ["אילו משימות חשובות פתוחות?", "מי מט�
   const r = direct(ask(q, { page: GLOVES }));
   ok(`AI on, tasks → direct: ${q}`, r?.kind === "tasks", ask(q, { page: GLOVES }));
 }
-for (const q of ["אילו שאלות הבהרה כדאי לשלוח?", "סכם את הדרישות של המכרז", "מה תנאי הסף במכרז?"]) {
+for (const q of ["איזה מכרז הכי מסוכן עבורנו מבחינה משפטית, ומה המשימות הפתוחות בו?", "אילו שאלות הבהרה כדאי לשלוח?", "סכם את הדרישות של המכרז", "מה תנאי הסף במכרז?"]) {
   ok(`AI on, content → AI: ${q}`, ask(q, { page: GLOVES }).kind === "ai", ask(q, { page: GLOVES }));
 }
 {
