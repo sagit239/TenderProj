@@ -420,7 +420,11 @@ export function routeQuestion(input: RouteInput): Route {
   // One shared word ("ניסיון" in "יש דרישת ניסיון?") does not move a question away from the tender
   // of the screen or of the conversation; a number, "מכרז X", a follow-up word or more words do
   const context = (input.pageTenderId && tenderIds.has(input.pageTenderId)) || (previous?.tenderId && tenderIds.has(previous.tenderId));
-  const weak = named0.score === 1 && context && !follow && !/(?:^|\s)[בלשו]?ה?מכרז(?:\s|$)/.test(q);
+  // Nor does it pin a question that compares tenders ("איזה מכרז הכי מסוכן עבורנו?": "עבורנו" is not
+  // the "עבור" of a tender's name), ADR-49
+  const weak =
+    named0.score === 1 &&
+    ((context && !follow && !/(?:^|\s)[בלשו]?ה?מכרז(?:\s|$)/.test(q)) || ACROSS.test(q) || NEAREST.test(q));
   const tenderMatches = byNumber.matches.length ? byNumber.matches : weak ? [] : named0.items;
   const named = q.match(NAMED_TENDER);
   let tenderId: string | null = null;

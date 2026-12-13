@@ -211,4 +211,10 @@ for (const page of [null, tenders[0].id]) {
   const r = routeQuestion({ question: "אילו סעיפים בעייתיים יש במכרז?", tenders, members, pageTenderId: tenders[0].id, followUp: null, aiEnabled: true } as never);
   ok("a content question on a tender page stays on that tender", r.kind === "ai" && !(r as { nearest?: boolean }).nearest && r.tenderIds?.[0] === tenders[0].id, r);
 }
+// ADR-49: one shared word does not pin a question that compares tenders
+{
+  const named = [...tenders, { id: "w1", name: "חחי - התקשרות לרכישת רכב כיבוי עבור תחנות כוח", status: "reviewing" }] as never[];
+  const r = routeQuestion({ question: "איזה מכרז הכי מסוכן עבורנו מבחינה משפטית?", tenders: named, members, pageTenderId: null, followUp: null, aiEnabled: true } as never);
+  ok("a comparing question is not pinned by one shared word", r.kind === "ai" && !(r.tenderIds?.length === 1 && r.tenderIds[0] === "w1"), r);
+}
 console.log(`Intent: ${pass} passed, ${fail} failed`);
