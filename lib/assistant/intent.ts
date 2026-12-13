@@ -12,8 +12,10 @@ import type { DeadlineType, IssueCategory, TenderStatus } from "@/lib/types";
 
 export type TaskState = "overdue" | "open" | "done" | "all";
 // A period that starts today; days = 0 is today only
-// month: until the end of the current calendar month ("החודש"), and days is not used
-export type Period = { days: number; label: string; month?: boolean };
+// month "whole": the whole current calendar month, past days included ("החודש"); "rest": from
+// today to the end of the month ("עד סוף החודש"). date: one day, YYYY-MM-DD, with year 0000 when
+// the question gave none (the current year). past: dates that passed. days is used otherwise.
+export type Period = { days: number; label: string; month?: "whole" | "rest" | "last"; date?: string; past?: boolean };
 
 // What the stored analysis can answer: one issue category, the requirements summary, all the
 // issues, or the suggested clarification questions
@@ -271,11 +273,37 @@ function readState(q: string): TaskState | null {
   return null;
 }
 
+// A date in the question: 03.12.26, 03/12/2026, 3.12.2026, 3-12 (day first). Not part of a longer
+// number such as a tender number ("0123/2026", "12/2026")
+const DATE_IN_Q = /(^|[^\d./-])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{4}|\d{2}))?(?![\d./-]*\d)/;
+// "ב-03.12.26": the hyphen after a prefix letter is not part of the date
+const dateText = (raw: string) => raw.replace(BIDI, "").replace(/([א-תA-Za-z])-(?=\d)/g, "$1 ");
+function readDate(raw: string): { date: string; label: string; text: string } | null {
+  const m = dateText(raw).match(DATE_IN_Q);
+  if (!m) return null;
+  const day = Number(m[2]);
+  const month = Number(m[3]);
+  if (day < 1 || day > 31 || month < 1 || month > 12) return null;
+  const year = m[4] ? (m[4].length === 2 ? 2000 + Number(m[4]) : Number(m[4])) : 0;
+  const dd = String(day).padStart(2, "0");
+  const mm = String(month).padStart(2, "0");
+  return {
+    date: `${String(year).padStart(4, "0")}-${mm}-${dd}`,
+    label: `בתאריך ${dd}/${mm}${year ? `/${year}` : ""}`,
+    text: m[0].slice(m[1].length),
+  };
+}
+// "מועדי הגשה שעברו", "מכרזים שמועד ההגשה שלהם עבר"; not "בחודש שעבר"
+const PAST = /(?<!(?:חודש|שבוע)\s(?:ש)?)(?:ש|כבר\s+)?(?:עבר|עברו|חלף|חלפו)(?:\s|$|[?.!,])/;
+const SUBMIT_WORD = /הגש|להגיש|מגיש|נגיש/;
+
 function readPeriod(q: string): Period | null {
+  if (/חודש\s+(?:ש?עבר|ה?קודם)/.test(q)) return { days: 31, label: "בחודש שעבר", month: "last" };
+  if (/עד\s+(?:ל)?סוף\s+ה?חודש/.test(q)) return { days: 31, label: "עד סוף החודש", month: "rest" };
   if (/שבועיים/.test(q)) return { days: 14, label: "בשבועיים הקרובים" };
   if (/(?:ה|ב)?שבוע|7\s+ה?ימים/.test(q)) return { days: 7, label: "בשבוע הקרוב" };
   if (/חודש\s+ה?(?:קרוב|הבא)|30\s+ה?ימים/.test(q)) return { days: 30, label: "בחודש הקרוב" };
-  if (/(?:ה|ב)?חודש/.test(q)) return { days: 31, label: "החודש", month: true };
+  if (/(?:ה|ב)?חודש/.test(q)) return { days: 31, label: "החודש", month: "whole" };
   if (/מחר/.test(q)) return { days: 1, label: "עד מחר" };
   if (/(?:^|\s)ה?יום(?:\s|$)/.test(q)) return { days: 0, label: "היום" };
   return null;
@@ -363,7 +391,10 @@ export function routeQuestion(input: RouteInput): Route {
   const ai = input.aiEnabled !== false;
   const q = clean(input.question);
   if (ACTION.test(q)) return { kind: "clarify", reply: ACTION_REPLY };
-  const words = q.split(" ");
+  // A date ("03.12.26") is a date, not a tender number or a word of a tender name
+  const asked = readDate(input.question);
+  const undated = asked ? dateText(input.question).replace(asked.text, " ") : input.question;
+  const words = (asked ? clean(undated) : q).split(" ");
   const tenderIds = new Set(input.tenders.map((t) => t.id));
   const memberIds = new Set(input.members.map((m) => m.id));
   const follow = input.followUp && FOLLOW_UP.test(q) ? input.followUp : null;
@@ -373,7 +404,7 @@ export function routeQuestion(input: RouteInput): Route {
 
   // Which tender: by number, else named in the question, else "this tender" or the page, else none
   const allAsked = ALL.test(q);
-  const byNumber = numberMatches(input.question, input.tenders);
+  const byNumber = numberMatches(undated, input.tenders);
   const named0 = scoredMatches(words, input.tenders);
   // One shared word ("ניסיון" in "יש דרישת ניסיון?") does not move a question away from the tender
   // of the screen or of the conversation; a number, "מכרז X", a follow-up word or more words do
@@ -399,7 +430,8 @@ export function routeQuestion(input: RouteInput): Route {
     return { kind: "clarify", reply: `לא נמצא מכרז בשם ${quote(named[1])}. אפשר לבדוק את השם ולשאול שוב.`, followUp: askedOf(q, ai) };
   }
   // A question about tenders in general wins over the tender of the screen or the conversation
-  const across = !tenderNamed && !THIS_TENDER.test(q) && (allAsked || MANY.test(q) || ACROSS.test(q));
+  const pastAsked = PAST.test(q) && SUBMIT_WORD.test(q);
+  const across = !tenderNamed && !THIS_TENDER.test(q) && (allAsked || MANY.test(q) || ACROSS.test(q) || ((Boolean(asked) || pastAsked || /(?:ה|ב)?חודש/.test(q)) && SUBMIT_WORD.test(q)));
   if (!tenderId && !across) {
     if (THIS_TENDER.test(q) || !follow) tenderId = input.pageTenderId && tenderIds.has(input.pageTenderId) ? input.pageTenderId : null;
     else if (follow.tenderId && tenderIds.has(follow.tenderId)) tenderId = follow.tenderId;
@@ -435,7 +467,11 @@ export function routeQuestion(input: RouteInput): Route {
   if (!memberId && follow?.memberId && memberIds.has(follow.memberId) && !tenderNamed) memberId = follow.memberId;
 
   const state = readState(q);
-  const period = readPeriod(q);
+  const period: Period | null = asked
+    ? { days: 0, label: asked.label, date: asked.date }
+    : pastAsked
+      ? { days: 0, label: "שעברו", past: true }
+      : readPeriod(q);
   const allStatuses = ALL_STATUSES.test(q) || Boolean(follow?.allStatuses && !allAsked);
   const topic = ai ? null : topicOf(q);
   const dtype = deadlineTypeOf(q);
@@ -460,6 +496,10 @@ export function routeQuestion(input: RouteInput): Route {
   });
 
   if (dtype) return dated(dtype, tenderId);
+  // Submission dates of a day, of this month, or that passed: across the tenders, unless one was named
+  if (!tenderId && period && (period.date || period.past || period.month) && SUBMIT_WORD.test(q)) {
+    return { kind: "direct", intent: { kind: "deadlines", tenderId: null, period, allStatuses, submissionOnly: true } };
+  }
   if (SUBMISSION.test(q)) {
     if (!tenderId) {
       return { kind: "direct", intent: { kind: "deadlines", tenderId: null, period, allStatuses, submissionOnly: true } };

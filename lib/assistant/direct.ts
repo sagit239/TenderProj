@@ -98,7 +98,14 @@ function inPeriod(iso: string | null, period: Period, now: number) {
   const date = israelDate(iso);
   if (!date) return false;
   const today = israelDate(new Date(now).toISOString())!;
-  // "החודש": up to the last day of this month (dates are YYYY-MM-DD, so "-31" is after every day)
+  if (period.date) return date === (period.date.startsWith("0000") ? today.slice(0, 4) + period.date.slice(4) : period.date);
+  if (period.past) return new Date(iso!).getTime() < now;
+  if (period.month === "whole") return date.slice(0, 7) === today.slice(0, 7);
+  if (period.month === "last") {
+    const [y, m] = today.split("-").map(Number);
+    return date.slice(0, 7) === (m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`);
+  }
+  // "עד סוף החודש": up to the last day of this month (dates are YYYY-MM-DD, so "-31" is after every day)
   const last = period.month ? `${today.slice(0, 7)}-31` : israelDate(new Date(now + period.days * 86_400_000).toISOString())!;
   return date >= today && date <= last;
 }
@@ -289,21 +296,27 @@ async function deadlinesAnswer(db: SupabaseClient, data: DirectData, intent: Ext
     rows = (found ?? []) as DeadlineRow[];
   }
   if (intent.dtype) return datedAnswer(rows, intent.dtype, single, byId, intent.allStatuses, now);
-  // Coming dates only: from now on, and within the period when one was asked
-  rows = rows.filter((d) => new Date(d.due_at).getTime() >= now || israelDate(d.due_at) === israelDate(new Date(now).toISOString()));
-  if (intent.period) {
-    const period = intent.period;
-    rows = rows.filter((d) => inPeriod(d.due_at, period, now));
-  }
-  const what = `${intent.submissionOnly ? "מועדי הגשה" : "מועדים"} קרובים${intent.period ? ` ${intent.period.label}` : ""} ${scopeText(single, intent.allStatuses)}`;
+  // Coming dates only (from now on), unless a day, the whole month or past dates were asked
+  const p = intent.period;
+  const coming = !(p?.date || p?.past || p?.month === "whole" || p?.month === "last");
+  if (coming) rows = rows.filter((d) => new Date(d.due_at).getTime() >= now || israelDate(d.due_at) === israelDate(new Date(now).toISOString()));
+  if (p) rows = rows.filter((d) => inPeriod(d.due_at, p, now));
+  const what = `${intent.submissionOnly ? "מועדי הגשה" : "מועדים"}${coming ? " קרובים" : ""}${p ? ` ${p.label}` : ""} ${scopeText(single, intent.allStatuses)}`;
   if (!rows.length) return { reply: `לא נמצאו ${what}.`, sources: [] };
   const items = rows.map(
     (d) =>
-      `• ${formatDue(d.due_at, d.has_time)} — ${d.title} (${DEADLINE_TYPE_LABELS[d.type] ?? d.type})${single ? "" : ` — ${byId.get(d.tender_id)!.name}`}`,
+      `• ${formatDue(d.due_at, d.has_time)} — ${d.title} (${DEADLINE_TYPE_LABELS[d.type] ?? d.type})${single ? "" : ` — ${byId.get(d.tender_id)!.name}`}${passedNote(d, byId, now)}`,
   );
-  const rest = `${intent.period ? ` ${intent.period.label}` : " קרוב"} ${scopeText(single, intent.allStatuses)}`;
+  const rest = `${p ? ` ${p.label}` : " קרוב"} ${scopeText(single, intent.allStatuses)}`;
   const head = rows.length === 1 ? `נמצא ${intent.submissionOnly ? "מועד הגשה אחד" : "מועד אחד"}${rest}` : `נמצאו ${rows.length} ${what}`;
   return { reply: `${head}:\n${lines(items)}`, sources: sourcesOfDeadlines(rows.slice(0, MAX_LINKS), byId) };
+}
+
+// A date that passed while its tender is still active (reviewing or preparing): said so
+function passedNote(d: DeadlineRow, byId: Map<string, Tender>, now: number) {
+  if (new Date(d.due_at).getTime() >= now) return "";
+  const t = byId.get(d.tender_id);
+  return t && ACTIVE_STATUSES.includes(t.status) ? ` · המועד עבר, והמכרז עדיין בסטטוס ${statusLabel(t.status)}` : " · המועד עבר";
 }
 
 async function tendersAnswer(db: SupabaseClient, data: DirectData, intent: Extract<DirectIntent, { kind: "tenders" }>) {

@@ -210,7 +210,7 @@ ok("readFollowUp drops an unknown topic", readFollowUp({ kind: "content", topic:
 }
 {
   const r = intent(ask("איזה מכרזים מגישים החודש?"));
-  ok("'which tenders do we submit this month' → submission dates, this calendar month", r?.kind === "deadlines" && r.submissionOnly && r.period?.month === true, r);
+  ok("'which tenders do we submit this month' → submission dates, this calendar month", r?.kind === "deadlines" && r.submissionOnly && r.period?.month === "whole", r);
 }
 ok("'what do we need to take part' → threshold", content(ask("מה צריך כדי להשתתף?", { page: FIRE }), "threshold", FIRE), ask("מה צריך כדי להשתתף?", { page: FIRE }));
 ok("'how long is the contract' → requirements", content(ask("כמה זמן החוזה?", { page: FIRE }), "requirements", FIRE), ask("כמה זמן החוזה?", { page: FIRE }));
@@ -291,7 +291,7 @@ for (const q of ["איזה מכרזים צריך להגיש החודש?", "אי�
 }
 {
   const r = intent(ask("איזה מכרזים צריך להגיש החודש?", { page: FIRE }));
-  ok("'this month' is the calendar month", r?.kind === "deadlines" && r.period?.month === true, r);
+  ok("'this month' is the calendar month", r?.kind === "deadlines" && r.period?.month === "whole", r);
   const n = intent(ask("מה מגישים בחודש הקרוב?"));
   ok("'next month' stays 30 days", n?.kind === "deadlines" && n.period?.days === 30 && !n.period?.month, n);
 }
@@ -314,6 +314,37 @@ for (const q of ["מי מטפל במשימות הפתוחות?", "מי אחרא�
   ok("'who handles the open tasks in all tenders' → across, by assignee", d?.kind === "tasks" && d.byAssignee === true && d.tenderId === null, d);
   const u = intent(ask("יש משימות שלא שויכו?", { page: FIRE }));
   ok("'unassigned tasks' unchanged", u?.kind === "tasks" && u.unassigned === true && !u.byAssignee, u);
+}
+
+// Production acceptance, round 2 (13.12): this month, rest of month, a date, past submissions
+{
+  const AYA = "77777777-7777-4777-8777-777777777777";
+  const T = [...tenders, { id: AYA, name: "איכילוב 265514 שירותי ניקיון", status: "reviewing" as const, tender_number: "265514" }, { id: "88888888-8888-4888-8888-888888888888", name: "מכרז 2026/12 ציוד", status: "preparing" as const, tender_number: "12/2026" }];
+  const at = (question: string, page: string | null = FIRE) => intent(routeQuestion({ question, tenders: T, members, pageTenderId: page, followUp: null, aiEnabled: false }));
+  for (const [q, date] of [["איזה מכרז צריך להגיש ב-03.12.26?", "2026-12-03"], ["איזה מכרז צריך להגיש ב-03/12/2026?", "2026-12-03"], ["מה מגישים ב-3.12.2026", "2026-12-03"], ["אילו מכרזים מגישים ב 3/12?", "0000-12-03"], ["מה צריך להגיש ב-15.1.27?", "2027-01-15"]] as const) {
+    const r = at(q);
+    ok(`'${q}' → submissions on ${date}, all tenders`, r?.kind === "deadlines" && r.tenderId === null && r.submissionOnly && r.period?.date === date, r);
+  }
+  for (const [q, month] of [["איזה מכרזים צריך להגיש החודש?", "whole"], ["מה מגישים בחודש הזה?", "whole"], ["מה צריך להגיש עד סוף החודש?", "rest"], ["אילו הגשות יש עד סוף החודש?", "rest"], ["מה הגשנו בחודש שעבר?", "last"]] as const) {
+    const r = at(q);
+    ok(`'${q}' → month "${month}", all tenders`, r?.kind === "deadlines" && r.tenderId === null && r.period?.month === month, r);
+  }
+  for (const q of ["אילו מועדי הגשה עברו?", "באילו מכרזים מועד ההגשה כבר עבר?", "אילו מכרזים פעילים שמועד ההגשה שלהם חלף?"]) {
+    const r = at(q);
+    ok(`'${q}' → past submission dates, all tenders`, r?.kind === "deadlines" && r.tenderId === null && r.submissionOnly && r.period?.past === true, r);
+  }
+  const n = at("מה תנאי הסף של מכרז 12/2026?");
+  ok("a tender number like 12/2026 is not read as a date", n?.kind === "content" && n.tenderId === "88888888-8888-4888-8888-888888888888", n);
+  const k = at("מה תנאי הסף של מכרז 265514?");
+  ok("tender number 265514 still found", k?.kind === "content" && k.tenderId === AYA, k);
+  const w = at("מתי צריך להגיש?");
+  ok("'when do we submit' on a page → still that tender", w?.kind === "submission" && w.tenderId === FIRE, w);
+  const x = at("מתי צריך להגיש את המכרז הזה?");
+  ok("'this tender' with submission → that tender", x?.kind === "submission" && x.tenderId === FIRE, x);
+  const y = at("אילו מועדים יש החודש במכרז הזה?");
+  ok("dates this month in this tender → that tender", y?.kind === "deadlines" && y.tenderId === FIRE, y);
+  const z = at("אילו משימות באיחור?");
+  ok("'overdue tasks' unchanged (not past submissions)", z?.kind === "tasks" && z.state === "overdue", z);
 }
 
 console.log(`Intent (no AI): ${pass} passed, ${fail} failed`);

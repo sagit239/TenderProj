@@ -72,6 +72,13 @@ const base = process.argv[2] ?? "http://localhost:3000";
   check("submissions this month: all tenders, not the page's, no issues", p1.status === 200 && /מועדי הגשה/.test(p1.reply) && /החודש/.test(p1.reply) && /במכרזים הפעילים/.test(p1.reply) && !/לתשומת לב/.test(p1.reply), p1.reply?.split("\n")[0]);
   const p2 = await ask("מי מטפל במשימות הפתוחות?", { tender_id: GLOVES, follow_up: null });
   check("who handles the open tasks: by assignee", p2.status === 200 && /חלוקה לפי אחראים/.test(p2.reply) && /ללא אחראי/.test(p2.reply), p2.reply?.split("\n").slice(0, 3).join(" | "));
+  // Production acceptance, round 2: past dates of this month, an exact date, passed submissions
+  const p3 = await ask("אילו מועדי הגשה עברו?", { tender_id: GLOVES, follow_up: null });
+  check("passed submissions of active tenders, marked", p3.status === 200 && /מאוחדת/.test(p3.reply) && /המועד עבר, והמכרז עדיין בסטטוס בבדיקה/.test(p3.reply), p3.reply?.split("\n").slice(0, 2).join(" | "));
+  const p4 = await ask("איזה מכרז צריך להגיש ב-15.12.26?", { tender_id: GLOVES, follow_up: null });
+  check("submissions on an exact date", p4.status === 200 && /בתאריך 15\/12\/2026/.test(p4.reply) && /6323/.test(p4.reply) && !/כפפות/.test(p4.reply), p4.reply?.split("\n").slice(0, 2).join(" | "));
+  const p5 = await ask("מה צריך להגיש עד סוף החודש?", { tender_id: GLOVES, follow_up: null });
+  check("submissions until the end of the month", p5.status === 200 && /עד סוף החודש/.test(p5.reply) && /30\/12\/2026/.test(p5.reply), p5.reply?.split("\n")[0]);
   const a6 = await ask("ספר לי בדיחה");
   check("unknown question: fixed reply", a6.status === 200 && a6.reply === NO_AI_REPLY, `${a6.status}`);
   const a7 = await ask("סמן את המשימה כבוצעה");
