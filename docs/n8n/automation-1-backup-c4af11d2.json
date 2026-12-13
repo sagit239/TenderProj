@@ -1,0 +1,231 @@
+{
+  "_backup": "Tender Status History Logger (cHfRAYyKenMQnRTU), live version c4af11d2-30ea-41a9-a522-e40b745cd878 (logging path + status history read path, ADR-46), taken 2026-12-13 after the Production acceptance passed. No secrets: the credential is referenced by id and name only. Previous version backup: automation-1-backup-458348eb.json.",
+  "name": "Tender Status History Logger",
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "H6aoeHdPDxqpJ8rx",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": true,
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tender-status-history",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [0, 0],
+      "id": "0a348b3b-1c21-4b72-9a06-1f6a7f35f75c",
+      "name": "Receive Tender Status Change",
+      "webhookId": "a5c383ba-c840-4957-bc13-d2e4f0068ed2",
+      "credentials": { "httpHeaderAuth": { "id": "0fy3yIlwDQPqH0CB", "name": "Header Auth account" } }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "7c62f0f7-3402-4b55-b01b-edb72934175a", "name": "tender_id", "value": "={{ $json.body.tender_id }}", "type": "string" },
+            { "id": "b5485889-da98-4865-92d1-634cc7f96358", "name": "tender_name", "value": "={{ $json.body.tender_name }}", "type": "string" },
+            { "id": "805b7b9c-d8c6-429c-bccb-d2820a2e8be5", "name": "old_status", "value": "={{ ({reviewing:'בבדיקה',preparing:'ניגשים – בהכנה',not_bidding:'לא ניגשים',submitted:'הוגש',won:'זכינו',lost:'לא זכינו'})[$json.body.old_status] ?? $json.body.old_status }}", "type": "string" },
+            { "id": "b0000c54-7c88-4bea-ba6e-b5e589940ede", "name": "new_status", "value": "={{ ({reviewing:'בבדיקה',preparing:'ניגשים – בהכנה',not_bidding:'לא ניגשים',submitted:'הוגש',won:'זכינו',lost:'לא זכינו'})[$json.body.new_status] ?? $json.body.new_status }}", "type": "string" },
+            { "id": "8ac46421-6db9-40e5-a209-71312c740fdd", "name": "changed_by", "value": "={{ $json.body.changed_by }}", "type": "string" },
+            { "id": "2e505d7e-7f4d-4736-97c9-d8eb4359d112", "name": "changed_at", "value": "={{ $json.body.changed_at }}", "type": "string" },
+            { "id": "3f1d9a52-6c0e-4b7a-9e21-5a8c7d4e2b10", "name": "tender_number", "value": "={{ $json.body.tender_number ?? '' }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [224, 0],
+      "id": "2a70a204-8e35-4dff-a535-63fed00d322d",
+      "name": "Map Tender Status Fields"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 4 },
+          "conditions": [
+            {
+              "id": "7348397d-0707-4d62-bc2c-e547a8477686",
+              "leftValue": "={{ ['tender_id', 'tender_name', 'old_status', 'new_status', 'changed_by', 'changed_at'].every(field => String($json[field] ?? '').trim() !== '') && !isNaN(Date.parse($json.changed_at)) }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [448, 0],
+      "id": "204a9e89-80c4-49a7-b3a5-d993f1ee6afc",
+      "name": "Validate Tender Data"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": { "__rl": true, "value": "pRAtnHfxO9LGlxEJ", "mode": "list", "cachedResultName": "TenderStatusHistory", "cachedResultUrl": "/projects/jfw30aRapv6zq1in/datatables/pRAtnHfxO9LGlxEJ" },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            { "keyName": "tender_id", "keyValue": "={{ $json.tender_id }}" },
+            { "keyName": "old_status", "keyValue": "={{ $json.old_status }}" },
+            { "keyName": "new_status", "keyValue": "={{ $json.new_status }}" },
+            { "keyName": "changed_at", "keyValue": "={{ $json.changed_at }}" }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            { "id": "tender_id", "displayName": "tender_id", "required": false, "defaultMatch": false, "display": true, "type": "string", "readOnly": false, "removed": false },
+            { "id": "tender_name", "displayName": "tender_name", "required": false, "defaultMatch": false, "display": true, "type": "string", "readOnly": false, "removed": false },
+            { "id": "old_status", "displayName": "old_status", "required": false, "defaultMatch": false, "display": true, "type": "string", "readOnly": false, "removed": false },
+            { "id": "new_status", "displayName": "new_status", "required": false, "defaultMatch": false, "display": true, "type": "string", "readOnly": false, "removed": false },
+            { "id": "changed_by", "displayName": "changed_by", "required": false, "defaultMatch": false, "display": true, "type": "string", "readOnly": false, "removed": false },
+            { "id": "changed_at", "displayName": "changed_at", "required": false, "defaultMatch": false, "display": true, "type": "dateTime", "readOnly": false, "removed": false },
+            { "id": "tender_number", "displayName": "tender_number", "required": false, "defaultMatch": false, "display": true, "type": "string", "readOnly": false, "removed": false }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [672, 0],
+      "id": "c376a4d0-7df5-47b6-ba9b-db88cdeb19ea",
+      "name": "Save Status History"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"success\": true,\n  \"message\": \"Status history saved successfully\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [896, 0],
+      "id": "f19a6ca9-37cf-46d1-88ab-cd69a4992340",
+      "name": "Return Success Response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"success\": false,\n  \"message\": \"נתוני המכרז חסרים או אינם תקינים\"\n}",
+        "options": { "responseCode": 400 }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [720, 144],
+      "id": "f5948ba7-8415-4b29-a902-618281539ac5",
+      "name": "Respond Invalid Data"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tender-status-history-read",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [0, 400],
+      "id": "7d1e2a90-4c3b-4f6e-9a51-2b8c0d7e6f13",
+      "name": "Receive History Request",
+      "webhookId": "3cad0d6e-ddbc-47e9-a882-5dc83a92fd94",
+      "credentials": { "httpHeaderAuth": { "id": "0fy3yIlwDQPqH0CB", "name": "Header Auth account" } }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 4 },
+          "conditions": [
+            {
+              "id": "9f304c12-6e5d-4b80-9c73-4dae2f9a8b35",
+              "leftValue": "={{ /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String($json.body?.tender_id ?? '')) }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [224, 400],
+      "id": "8e2f3b01-5d4c-4a7f-8b62-3c9d1e8f7a24",
+      "name": "Validate History Request"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": { "__rl": true, "value": "pRAtnHfxO9LGlxEJ", "mode": "list", "cachedResultName": "TenderStatusHistory", "cachedResultUrl": "/projects/jfw30aRapv6zq1in/datatables/pRAtnHfxO9LGlxEJ" },
+        "matchType": "allConditions",
+        "filters": { "conditions": [{ "keyName": "tender_id", "condition": "eq", "keyValue": "={{ $json.body.tender_id }}" }] },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [448, 400],
+      "id": "a0415d23-7f6e-4c91-ad84-5ebf3a0b9c46",
+      "name": "Get Status History",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Read path (ADR-46): only the rows of the requested tender, newest first, four fields only.\nconst tenderId = String($('Receive History Request').first().json.body.tender_id).toLowerCase();\nconst rows = $input.all()\n  .map((item) => item.json)\n  .filter((row) => row && String(row.tender_id ?? '').toLowerCase() === tenderId);\nconst time = (value) => {\n  const t = Date.parse(value);\n  return Number.isNaN(t) ? 0 : t;\n};\nrows.sort((a, b) => time(b.changed_at) - time(a.changed_at) || (Number(b.id) || 0) - (Number(a.id) || 0));\nconst history = rows.slice(0, 200).map((row) => ({\n  changed_at: row.changed_at ?? null,\n  old_status: row.old_status ?? '',\n  new_status: row.new_status ?? '',\n  changed_by: row.changed_by ?? '',\n}));\nreturn [{ json: { success: true, history } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [672, 400],
+      "id": "b1526e34-8a7f-4da2-be95-6fc04b1cad57",
+      "name": "Sort and Shape History"
+    },
+    {
+      "parameters": { "respondWith": "firstIncomingItem", "options": {} },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [896, 400],
+      "id": "c2637f45-9b80-4eb3-8fa6-7ad15c2dbe68",
+      "name": "Return History"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"success\": false,\n  \"message\": \"מזהה המכרז חסר או אינו תקין\"\n}",
+        "options": { "responseCode": 400 }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [448, 560],
+      "id": "d3748056-ac91-4fc4-9b28-8be03e3cf079",
+      "name": "Respond Invalid History Request"
+    }
+  ],
+  "connections": {
+    "Receive Tender Status Change": { "main": [[{ "node": "Map Tender Status Fields", "type": "main", "index": 0 }]] },
+    "Map Tender Status Fields": { "main": [[{ "node": "Validate Tender Data", "type": "main", "index": 0 }]] },
+    "Validate Tender Data": { "main": [[{ "node": "Save Status History", "type": "main", "index": 0 }], [{ "node": "Respond Invalid Data", "type": "main", "index": 0 }]] },
+    "Save Status History": { "main": [[{ "node": "Return Success Response", "type": "main", "index": 0 }]] },
+    "Receive History Request": { "main": [[{ "node": "Validate History Request", "type": "main", "index": 0 }]] },
+    "Validate History Request": { "main": [[{ "node": "Get Status History", "type": "main", "index": 0 }], [{ "node": "Respond Invalid History Request", "type": "main", "index": 0 }]] },
+    "Get Status History": { "main": [[{ "node": "Sort and Shape History", "type": "main", "index": 0 }]] },
+    "Sort and Shape History": { "main": [[{ "node": "Return History", "type": "main", "index": 0 }]] }
+  }
+}
