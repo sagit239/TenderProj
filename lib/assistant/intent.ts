@@ -78,7 +78,9 @@ export type Route =
   | { kind: "unknown"; tenderId: string | null; words: string[] }
   // tenderIds: the tenders whose analysis the app sends along (one model call); null: the
   // question covers many tenders, so the model uses the tools
-  | { kind: "ai"; tenderIds: string[] | null };
+  // nearest: the tender is the active one whose submission deadline is the nearest from today.
+  // The app picks it in code (not the model) and sends its analysis (ADR-49)
+  | { kind: "ai"; tenderIds: string[] | null; nearest?: boolean };
 
 type Tender = { id: string; name: string; status: TenderStatus; tender_number?: string | null };
 type Member = { id: string; name: string };
@@ -111,6 +113,8 @@ const STOP = new Set([
   "דמו", "-", "–", "מכרז", "מכרזים", "של", "את", "על", "עם", "אל", "או", "גם", "כל", "לכל", "בכל", "הכל",
   "מה", "מי", "מתי", "איך", "כמה", "אילו", "איזה", "איזו", "יש", "אין", "הוא", "היא", "הם", "הן", "זה", "הזה",
   "זאת", "הזאת", "לי", "שלי", "רק", "עוד", "כבר", "בבקשה", "תודה", "מס", "מספר",
+  // A second question joined with "ו" ("במכרז, ואילו שאלות…") is not a tender name
+  "ואילו", "ואיזה", "ואיזו", "ומה", "ומי", "ומתי", "וכמה", "ואיך", "והאם", "האם",
 ]);
 
 // A word as written, and without one or two glued Hebrew prefix letters (ו, ה, ב, כ, ל, מ, ש)
@@ -199,6 +203,8 @@ const AI_PATTERN = new RegExp(
     "ערבו", "ביטוח", "קנס", "תשלום", "(?<!ב)אחריות", "המלצ", "כדאי", "למה", "מדוע", "הסבר", "נתח", "ניתוח",
     "מפרט", "דוגמ", "ניסיון", "מחזור", "תקן", "חוזה", "הסכם", "חשוב", "שאלות", "השווה", "השוואה", "הבדל", "אפשר להגיש",
     "מסמכ", "צריך להכין", "להכין", "לבדוק", "מה כתוב", "מה אומר",
+    // Judgment across tenders, also when tasks are asked in the same question (ADR-49)
+    "מסוכן", "להתמקד", "עדיף", "לדעתך", "משפטי",
   ].join("|"),
 );
 
@@ -215,6 +221,9 @@ const BY_PERSON = /חלוקת\s+ה?משימות|מתחלקות|לכל\s+(?:אח�
 // Words of a "who handles ...?" question that ask about tasks in general, not about one subject
 const TASK_GENERIC = /^(?:[בלמשהו]{0,2})(?:משימ|מטפל|אחראי|עוש|מכינ|אמור|מבצע|פתוח|איחור|באיחור|הושלמ|סגור|נשאר|כולן|כולם|כל|השונות|השוטפות|שנותר|מה|מכרז|חלוק|מתחלק|לפי|אחד|אחת)/;
 // A question about tenders in general ("איזה מכרזים צריך להגיש החודש?"): not about the tender of the screen
+// "המכרז שמוגש הכי מוקדם", "המכרז הקרוב להגשה": one tender, chosen by the nearest submission deadline
+export const NEAREST =
+  /ה?מכרז\s+(?:ה?(?:קרוב|בא)(?:\s+ביותר)?\s+(?:ל|ב)?הגש|ש[^?.,!]{0,30}?(?:הכי\s+(?:מוקדם|קרוב|בקרוב)|ראשון|(?:ה)?קרוב\s+ביותר|בקרוב))/;
 const ACROSS = /(?:איזה|אילו|איזו|באיזה|באילו|לאיזה|לאילו)\s+מכרז|ה?מכרז\s+הכי/;
 const SUBMISSION = /מועדי?\s+ה?הגשה|(?:הכי\s+)?דחוף|ה?קרוב\s+ביותר|ה?הבא\s+להגשה|תאריך\s+ה?הגשה|מתי\s+(?:ה?הגשה|מגישים|להגיש|צריך\s+להגיש|אפשר\s+להגיש)|עד\s+מתי\s+(?:אפשר\s+|צריך\s+)?להגיש|דד\s?ליין\s+ה?הגשה|(?:^|\s)ה?הגשות(?:\s|$)|(?:^|\s)(?:מגישים|נגיש|להגיש)\s+(?:ה?שבוע|ה?חודש|מחר|היום|בשבוע|בחודש)/;
 const DEADLINES = /מועדים|לוח\s+ה?זמנים|דד\s?ליינ|תאריכים|מה\s+קורה|אירועים/;
@@ -254,6 +263,8 @@ export function topicOf(q: string): Topic | null {
   return TOPIC_RULES.find(([, re]) => re.test(q))?.[0] ?? null;
 }
 
+// A question about the content of the clarification questions or the meeting, not only its date
+const ASK_CONTENT = /הכי|מסוכן|להתמקד|המלצ|עדיף|לדעתך|השווה|כדאי|אילו\s+שאלות|איזה\s+שאלות|מה\s+(?:לשאול|נשאל)|נסח|הצע|סכם|סיכום|בעי|סיכו[ןנ]|למה|מדוע|הסבר/;
 // One kind of date, other than submission (which keeps its own rule)
 const TIME_WORDS = /מתי|מועד|תאריך|דד\s?ליין|אחרון|אחרונה|עד\s+איזה|באיזה\s+(?:יום|תאריך)|כמה\s+זמן|נשאר\s+עד|נותר\s+עד/;
 export function deadlineTypeOf(q: string): DeadlineType | null {
@@ -409,7 +420,11 @@ export function routeQuestion(input: RouteInput): Route {
   // One shared word ("ניסיון" in "יש דרישת ניסיון?") does not move a question away from the tender
   // of the screen or of the conversation; a number, "מכרז X", a follow-up word or more words do
   const context = (input.pageTenderId && tenderIds.has(input.pageTenderId)) || (previous?.tenderId && tenderIds.has(previous.tenderId));
-  const weak = named0.score === 1 && context && !follow && !/(?:^|\s)[בלשו]?ה?מכרז(?:\s|$)/.test(q);
+  // Nor does it pin a question that compares tenders ("איזה מכרז הכי מסוכן עבורנו?": "עבורנו" is not
+  // the "עבור" of a tender's name), ADR-49
+  const weak =
+    named0.score === 1 &&
+    ((context && !follow && !/(?:^|\s)[בלשו]?ה?מכרז(?:\s|$)/.test(q)) || ACROSS.test(q) || NEAREST.test(q));
   const tenderMatches = byNumber.matches.length ? byNumber.matches : weak ? [] : named0.items;
   const named = q.match(NAMED_TENDER);
   let tenderId: string | null = null;
@@ -426,12 +441,13 @@ export function routeQuestion(input: RouteInput): Route {
   } else if (byNumber.tokens.some((t) => digitCount(t) >= 5)) {
     const number = byNumber.tokens.find((t) => digitCount(t) >= 5)!;
     return { kind: "clarify", reply: `לא נמצא מכרז עם המספר ${number}. אפשר לבדוק את המספר או לכתוב את שם המכרז.`, followUp: askedOf(q, ai) };
-  } else if (named && !THIS_TENDER.test(q) && !ACROSS.test(q) && !STOP.has(named[1].split(" ")[0])) {
+  } else if (named && !THIS_TENDER.test(q) && !ACROSS.test(q) && !NEAREST.test(q) && !STOP.has(named[1].split(" ")[0])) {
     return { kind: "clarify", reply: `לא נמצא מכרז בשם ${quote(named[1])}. אפשר לבדוק את השם ולשאול שוב.`, followUp: askedOf(q, ai) };
   }
   // A question about tenders in general wins over the tender of the screen or the conversation
   const pastAsked = PAST.test(q) && SUBMIT_WORD.test(q);
-  const across = !tenderNamed && !THIS_TENDER.test(q) && (allAsked || MANY.test(q) || ACROSS.test(q) || ((Boolean(asked) || pastAsked || /(?:ה|ב)?חודש/.test(q)) && SUBMIT_WORD.test(q)));
+  const nearest = !tenderNamed && NEAREST.test(q);
+  const across = !tenderNamed && !THIS_TENDER.test(q) && (nearest || allAsked || MANY.test(q) || ACROSS.test(q) || ((Boolean(asked) || pastAsked || /(?:ה|ב)?חודש/.test(q)) && SUBMIT_WORD.test(q)));
   if (!tenderId && !across) {
     if (THIS_TENDER.test(q) || !follow) tenderId = input.pageTenderId && tenderIds.has(input.pageTenderId) ? input.pageTenderId : null;
     else if (follow.tenderId && tenderIds.has(follow.tenderId)) tenderId = follow.tenderId;
@@ -444,7 +460,13 @@ export function routeQuestion(input: RouteInput): Route {
 
   // Questions that need the AI, when it is on. The tender is settled here, so no model call is
   // spent on it.
-  if (ai && AI_PATTERN.test(q)) {
+  // "When is the clarification deadline?" is a date, answered directly even when the AI is on;
+  // what to ask in the clarification questions still goes to the AI
+  // Tasks and who handles them ("מי מטפל בערבות?", "אילו משימות חשובות פתוחות?") stay direct too
+  const whenOnly = Boolean(deadlineTypeOf(q)) && !ASK_CONTENT.test(q);
+  const tasksOnly = (TASK.test(q) || WHO.test(q)) && !ASK_CONTENT.test(q);
+  if (ai && AI_PATTERN.test(q) && !whenOnly && !tasksOnly) {
+    if (nearest) return { kind: "ai", tenderIds: null, nearest: true };
     if (tenderId) return { kind: "ai", tenderIds: [tenderId] };
     const active = input.tenders.filter((t) => ACTIVE_STATUSES.includes(t.status));
     const scope = ALL_STATUSES.test(q) ? input.tenders : active;
@@ -566,6 +588,7 @@ export function routeQuestion(input: RouteInput): Route {
     if (THANKS.test(q)) return { kind: "clarify", reply: THANKS_REPLY };
     return { kind: "unknown", tenderId, words: kw };
   }
+  if (nearest) return { kind: "ai", tenderIds: null, nearest: true };
   if (tenderId) return { kind: "ai", tenderIds: [tenderId] };
   return { kind: "ai", tenderIds: null };
 }

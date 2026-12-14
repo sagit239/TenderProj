@@ -17,7 +17,21 @@ const ALPHABET = "ACDEFHJKLMNPQRTUVWXY3479";
 const PREFIX = "[ובכלמשה]{0,2}";
 const NOT_WORD = "[\\p{L}\\p{N}]";
 
-type Named = { id: string; name: string };
+type Named = { id: string; name: string; tender_number?: string | null };
+
+// Everyday words of the domain. A single word is replaced by an alias in free text only when it
+// is clearly a name: never one of these words, and never a word that also appears in a tender
+// name. Otherwise ordinary text ("איזה מכרז", "תעודת בדיקה") turned into aliases and the agent
+// got garbled questions and data (found in Production, ADR-49).
+const COMMON_WORDS = new Set([
+  "מכרז", "מכרזים", "המכרז", "המכרזים", "דמו", "בדיקה", "בדיקות", "ניסיון", "טסט", "test", "demo", "צוות",
+  "מנהל", "מנהלת", "ראש", "אחראי", "אחראית", "רכש", "משרד", "מחלקה", "מחלקת", "הנהלה", "כספים", "משפטי",
+  "משפטית", "יועץ", "יועצת", "עוזר", "עוזרת", "חדש", "חדשה", "כללי", "כללית", "אחר", "אחרת", "עבודה",
+]);
+const letters = (word: string) => normalizeName(word.replace(/[^\p{L}\p{N}]/gu, ""));
+// One word without a digit: in free text it may be an ordinary word, so it counts as the tender's
+// name only right after "מכרז" ("מכרז בדיקה", "במכרז בדיקה")
+const isWeakName = (name: string) => !/\s/.test(name.trim()) && !/\d/.test(name);
 
 const BIDI = /[‎‏‪-‮⁦-⁩]/g;
 
@@ -106,6 +120,9 @@ export class PrivacyMap {
         tokenCount.set(part, (tokenCount.get(part) ?? 0) + 1);
       }
     }
+    // Words that appear in tender names are words of the domain, not names of people
+    const tenderWords = new Set(tenders.flatMap((t) => t.name.split(/\s+/).map(letters)).filter((w) => w.length >= 2));
+    const everyday = (word: string) => COMMON_WORDS.has(letters(word)) || tenderWords.has(letters(word));
     const add = (name: string, alias: string) => {
       const clean = name.replace(BIDI, "").trim().replace(/\s+/g, " ");
       if (clean.length < 2) return;
@@ -115,20 +132,26 @@ export class PrivacyMap {
     for (const m of members) {
       const alias = this.memberAlias.get(m.id)!;
       this.aliasToName.set(alias, m.name.trim());
-      add(m.name, alias);
+      if (!isWeakName(m.name) || !everyday(m.name)) add(m.name, alias);
     }
     for (const t of tenders) {
       const alias = this.tenderAlias.get(t.id)!;
       this.aliasToName.set(alias, t.name.trim());
-      add(t.name, alias);
+      // The number from the tender's own field, as a token ("מספר M4P") that restore() turns back
+      const number = t.tender_number?.trim();
+      if (number) this.aliasToName.set(this.numberToken(alias), number);
+      const full = t.name.replace(BIDI, "").trim();
+      add(isWeakName(full) ? `${TENDER_PREFIX} ${full}` : full, alias);
       // Without its leading "מכרז", when what is left is still a clear name
-      const bare = t.name.replace(BIDI, "").trim().replace(/^מכרז\s+/, "");
-      if (bare.length >= 4) add(bare, alias);
+      const bare = full.replace(/^מכרז\s+/, "");
+      if (bare.length >= 4) add(isWeakName(bare) ? `${TENDER_PREFIX} ${bare}` : bare, alias);
     }
     for (const m of members) {
       const alias = this.memberAlias.get(m.id)!;
       for (const part of m.name.trim().split(/\s+/)) {
-        if (tokenCount.get(part) === 1) add(part, alias);
+        // A part that is also an everyday word ("מכרז", "דמו") is not a name on its own: it
+        // would turn that word into an alias in every question (found in Production, ADR-49)
+        if (tokenCount.get(part) === 1 && !everyday(part)) add(part, alias);
       }
     }
 
@@ -142,7 +165,10 @@ export class PrivacyMap {
       : null;
 
     const aliases = [...this.aliasToName.keys()].sort((a, b) => b.length - a.length);
-    this.aliasPattern = aliases.length ? new RegExp(aliases.map(escapeRegex).join("|"), "g") : null;
+    // The model sometimes misspells the word before the code ("מככרז 4U9"): the code decides
+    this.aliasPattern = aliases.length
+      ? new RegExp(`(?:${aliases.map(escapeRegex).join("|")}|(?:[מכ]{2,4}רז|אחר[אי]{0,2}|מספר)\\s+[A-Z0-9]{3,8}(?![A-Za-z0-9]))`, "g")
+      : null;
 
     const terms = blockedTerms.filter((t) => t.trim().length >= 2).sort((a, b) => b.length - a.length);
     this.blocked = terms.length ? new RegExp(terms.map((t) => escapeRegex(t.trim())).join("|"), "giu") : null;
@@ -154,6 +180,24 @@ export class PrivacyMap {
 
   tenderName(id: string): string | null {
     return this.tenderAlias.get(id) ?? null;
+  }
+
+  private numberToken(alias: string) {
+    return `מספר ${alias.slice(TENDER_PREFIX.length + 1)}`;
+  }
+
+  // The tender number from its dedicated field, as a token; null when the field is empty, so a
+  // number inside the name is never shown as the tender number
+  tenderNumber(id: string): string | null {
+    const alias = this.tenderAlias.get(id);
+    return alias && this.aliasToName.has(this.numberToken(alias)) ? this.numberToken(alias) : null;
+  }
+
+  // The tenders whose alias appears in a text (the model's answer, before restore)
+  tendersInText(text: string): Set<string> {
+    const found = new Set<string>();
+    for (const [id, alias] of this.tenderAlias) if (text.includes(alias)) found.add(id);
+    return found;
   }
 
   // The tender whose alias appears in the text, e.g. "מכרז M4P" or just "M4P"
@@ -190,6 +234,13 @@ export class PrivacyMap {
 
   // Back to the real names, for display inside the app only
   restore(text: string): string {
-    return this.aliasPattern ? text.replace(this.aliasPattern, (alias) => this.aliasToName.get(alias) ?? alias) : text;
+    return this.aliasPattern ? text.replace(this.aliasPattern, (alias) => this.aliasToName.get(alias) ?? this.misspelled(alias) ?? alias) : text;
+  }
+
+  // "מככרז 4U9" → the tender whose code is 4U9; "אחרי K7Q" → the member whose code is K7Q
+  private misspelled(text: string): string | null {
+    const [word, code] = text.split(/\s+/);
+    const prefix = word === "מספר" ? "מספר" : /רז$/.test(word) ? TENDER_PREFIX : MEMBER_PREFIX;
+    return this.aliasToName.get(`${prefix} ${code}`) ?? null;
   }
 }

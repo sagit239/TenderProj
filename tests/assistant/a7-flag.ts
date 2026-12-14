@@ -1,4 +1,4 @@
-import { readAssistantConfig } from "@/lib/assistant/config";
+import { assistantAppOrigin, readAssistantConfig } from "@/lib/assistant/config";
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean) => { c ? pass++ : fail++; console.log(c ? "PASS" : "FAIL", n); };
 const base = { ASSISTANT_ENABLED: "true", N8N_ASSISTANT_WEBHOOK_URL: "https://n8n.example.com/webhook/x", N8N_WEBHOOK_SECRET: "w".repeat(20), ASSISTANT_TOKEN_SECRET: "t".repeat(40) };
@@ -24,4 +24,20 @@ ok("ids list of only commas → invalid", st({ ...demo, ASSISTANT_DEMO_TENDER_ID
 }
 ok("local dev → ready", st({ NODE_ENV: "development" }) === "ready");
 ok("approved but not enabled → off", readAssistantConfig({ VERCEL_ENV: "production", ASSISTANT_PRODUCTION_APPROVED: "true" }).state === "off");
+{
+  const ai = { ASSISTANT_AI_ENABLED: "true" };
+  const own = readAssistantConfig({ ...base, ...ai, N8N_ASSISTANT_SECRET: "a".repeat(24) });
+  ok("own assistant secret is used when set", own.state === "ready" && own.ai?.webhookSecret === "a".repeat(24));
+  const shared = readAssistantConfig({ ...base, ...ai });
+  ok("no own secret → the shared one", shared.state === "ready" && shared.ai?.webhookSecret === "w".repeat(20));
+  ok("own secret too short → invalid", readAssistantConfig({ ...base, ...ai, N8N_ASSISTANT_SECRET: "short" }).state === "invalid");
+  ok("own secret equal to the token secret → invalid", readAssistantConfig({ ...base, ...ai, N8N_ASSISTANT_SECRET: "t".repeat(40) }).state === "invalid");
+}
+{
+  const req = "https://req.example.com/api/assistant/chat";
+  ok("ASSISTANT_APP_URL wins over APP_URL", assistantAppOrigin({ ASSISTANT_APP_URL: "https://tender-proj.vercel.app/", APP_URL: "https://other.example.com" }, req) === "https://tender-proj.vercel.app");
+  ok("no ASSISTANT_APP_URL → APP_URL, as before", assistantAppOrigin({ APP_URL: "https://tender-proj-git-assistant-m15-sagit.vercel.app" }, req) === "https://tender-proj-git-assistant-m15-sagit.vercel.app");
+  ok("invalid ASSISTANT_APP_URL → APP_URL", assistantAppOrigin({ ASSISTANT_APP_URL: "not a url", APP_URL: "https://a.example.com" }, req) === "https://a.example.com");
+  ok("neither set → the request address", assistantAppOrigin({}, req) === "https://req.example.com");
+}
 console.log(`A7 flag: ${pass} passed, ${fail} failed`);

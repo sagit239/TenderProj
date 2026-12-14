@@ -153,6 +153,23 @@ const direct = (r: Route) => (r.kind === "direct" ? r.intent : null);
   ok("\"של מכרז ...\" is a tender, not a name", r4?.kind === "tasks" && r4.tenderId === GLOVES, r4);
 }
 
+// ---- AI on: a date of a kind stays direct; asking what to write in it goes to the AI ----
+for (const q of ["מתי צריך להגיש שאלות הבהרה?", "מתי מועד שאלות ההבהרה במכרז הכפפות?", "עד מתי אפשר לשאול שאלות הבהרה?", "מתי כנס המציעים?"]) {
+  const r = direct(ask(q, { page: GLOVES }));
+  ok(`AI on, a date → direct: ${q}`, r?.kind === "deadlines" && Boolean(r.dtype), ask(q, { page: GLOVES }));
+}
+for (const q of ["אילו משימות חשובות פתוחות?", "מי מטפל בערבות?"]) {
+  const r = direct(ask(q, { page: GLOVES }));
+  ok(`AI on, tasks → direct: ${q}`, r?.kind === "tasks", ask(q, { page: GLOVES }));
+}
+for (const q of ["איזה מכרז הכי מסוכן עבורנו מבחינה משפטית, ומה המשימות הפתוחות בו?", "אילו שאלות הבהרה כדאי לשלוח?", "סכם את הדרישות של המכרז", "מה תנאי הסף במכרז?"]) {
+  ok(`AI on, content → AI: ${q}`, ask(q, { page: GLOVES }).kind === "ai", ask(q, { page: GLOVES }));
+}
+{
+  const r = ask("אילו סעיפים בעייתיים יש במכרז, ואילו שאלות הבהרה כדאי לשלוח?", { page: GLOVES });
+  ok("\"במכרז, ואילו שאלות…\" is not a tender name → AI on the tender of the page", r.kind === "ai" && r.tenderIds?.[0] === GLOVES, r);
+}
+
 // ---- Requests to change something are refused, without data or AI ----
 for (const q of ["סמן בבקשה את המשימה 'הגשת ההצעה' במכרז הכפפות כבוצעה.", "תשנה את הסטטוס של מכרז הכפפות להוגש", "בבקשה תוסיף משימה לדנה", "שייך את המשימה לדנה"]) {
   const r = ask(q);
@@ -183,4 +200,21 @@ for (const q of ["אילו משימות סגורות?", "מי קבע את מוע
 ok("follow-up from the browser: unknown kind is dropped", readFollowUp({ kind: "delete", tenderId: GLOVES }) === null);
 ok("follow-up from the browser: bad id becomes null", readFollowUp({ kind: "tasks", tenderId: "x'; drop" })?.tenderId === null);
 
+// ADR-49: "the tender that is submitted first" is picked in code, also from a tender's page
+for (const page of [null, tenders[0].id]) {
+  for (const q of ["מה מטריד אותך בתנאים של המכרז שמוגש הכי מוקדם?", "מה הדרישות במכרז הקרוב להגשה?", "אילו סעיפים בעייתיים יש במכרז שמועד ההגשה שלו הכי קרוב?"]) {
+    const r = routeQuestion({ question: q, tenders, members, pageTenderId: page, followUp: null, aiEnabled: true } as never);
+    ok(`nearest (page ${page ? "tender" : "none"}): ${q}`, r.kind === "ai" && (r as { nearest?: boolean }).nearest === true && r.tenderIds === null, r);
+  }
+}
+{
+  const r = routeQuestion({ question: "אילו סעיפים בעייתיים יש במכרז?", tenders, members, pageTenderId: tenders[0].id, followUp: null, aiEnabled: true } as never);
+  ok("a content question on a tender page stays on that tender", r.kind === "ai" && !(r as { nearest?: boolean }).nearest && r.tenderIds?.[0] === tenders[0].id, r);
+}
+// ADR-49: one shared word does not pin a question that compares tenders
+{
+  const named = [...tenders, { id: "w1", name: "חחי - התקשרות לרכישת רכב כיבוי עבור תחנות כוח", status: "reviewing" }] as never[];
+  const r = routeQuestion({ question: "איזה מכרז הכי מסוכן עבורנו מבחינה משפטית?", tenders: named, members, pageTenderId: null, followUp: null, aiEnabled: true } as never);
+  ok("a comparing question is not pinned by one shared word", r.kind === "ai" && !(r.tenderIds?.length === 1 && r.tenderIds[0] === "w1"), r);
+}
 console.log(`Intent: ${pass} passed, ${fail} failed`);
